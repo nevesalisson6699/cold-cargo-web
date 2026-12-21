@@ -1063,4 +1063,5 @@ select {
 #weapon-slots i { font-style: normal; font-size: 9px; padding: 0 4px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.15); color: var(--text-muted); opacity: 0.45; }
 #weapon-slots i.own { opacity: 1; }
 #weapon-slots i.active { color: #0b1118; background: #38bdf8; border-color: #38bdf8; opacity: 1; }
+.start-record { margin: -8px 0 12px; font-family: Consolas, monospace; font-size: 11px; letter-spacing: 0.8px; color: #f0b429; }
 @media (max-height: 460px) { #weapon-name { font-size: 9.5px; } #weapon-slots i { font-size: 8px; padding: 0 3px; } }

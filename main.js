@@ -584,6 +584,7 @@ const ui = createUI({
   },
   onResetRecords: () => {
     records = resetRecords();
+    ui.updateStartRecord?.(records);
   },
   onSafeUnlocked: () => {
     safeUnlocked = true;
@@ -758,6 +759,8 @@ function resetGame() {
   ui.showGameOver(false);
   ui.showMissionComplete(false);
   ui.setDamageVignette(0);
+  audio.stopTension?.();
+  ui.updateStartRecord?.(records);
 }
 
 buildPickups();
@@ -1507,6 +1510,7 @@ function triggerInteract() {
     audio.playPickup();
     const recordInfo = updateRecords(stats.timeSec, stats.headshots);
     records = recordInfo.records;
+    ui.updateStartRecord?.(records);
     ui.showMissionComplete(
       true,
       {
@@ -1595,6 +1599,7 @@ function animate(now) {
 
   // When paused or full map is open, freeze world simulation, enemies, rain, and physics
   if (paused || ui.isMapOpen()) {
+    audio.stopTension?.();
     if (ui.isMapOpen()) {
       shipMap.drawFullMap(
         ui.el.fullMap,
@@ -1727,7 +1732,7 @@ function animate(now) {
       footstepTimer -= dt;
       if (footstepTimer <= 0) {
         footstepTimer = sprinting ? 0.31 : isAiming ? 0.56 : 0.44;
-        audio.playFootstep(isIndoors, sprinting);
+        audio.playFootstep(isIndoors, sprinting, currentSector);
       }
     } else {
       stamina = Math.min(PLAYER_MAX_STAMINA, stamina + STAMINA_REGEN_IDLE * dt);
@@ -1996,6 +2001,9 @@ function animate(now) {
     laserDot.visible = false;
     lastLaserEnd = null;
   }
+
+  // Subtle low-HP heartbeat / tension pulse
+  audio.updateTension?.(dt, playerHP, started && !paused && !gameOver && !missionComplete && !introActive && !ui.isMapOpen());
 
   // Rotate floating pickups subtly
   for (const p of pickups) {

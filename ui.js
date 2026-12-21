@@ -277,6 +277,7 @@ export function createUI({
 }) {
   const elHud = document.getElementById('hud');
   const elStartMenu = document.getElementById('start-menu');
+  const elStartRecord = document.getElementById('start-record');
   const elPauseMenu = document.getElementById('pause-menu');
   const elPauseMain = document.getElementById('pause-main');
   const elPauseControls = document.getElementById('pause-controls');
@@ -521,9 +522,25 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     if (tab === 'controls') syncControlsUI();
   }
 
+  function updateStartRecord(rec) {
+    if (!elStartRecord) return;
+    const r = rec || loadRecords();
+    if (r && r.bestTimeSec !== null) {
+      elStartRecord.textContent = `RECORDE: ${formatTime(r.bestTimeSec)}`;
+      elStartRecord.classList.remove('hidden');
+    } else {
+      elStartRecord.textContent = '';
+      elStartRecord.classList.add('hidden');
+    }
+  }
+  updateStartRecord(loadRecords());
+
   function showStartMenu(visible) {
     elStartMenu.classList.toggle('hidden', !visible);
-    if (visible) elHud.classList.add('hidden');
+    if (visible) {
+      elHud.classList.add('hidden');
+      updateStartRecord();
+    }
   }
 
   function showPauseMenu(visible, tab = 'main', fromStart = false) {
@@ -1052,6 +1069,7 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     syncControlsUI,
     syncDifficultyUI,
     showStartMenu,
+    updateStartRecord,
     showPauseMenu,
     showGameOver,
     showMissionComplete,

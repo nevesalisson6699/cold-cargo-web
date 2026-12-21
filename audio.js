@@ -163,36 +163,106 @@ export class AudioEngine {
     }
   }
 
-  playFootstep(isIndoors, running = false) {
+  playFootstep(isIndoors, running = false, sector = 'A') {
     try {
       if (!this.ctx || this.ctx.state !== 'running') return;
       const now = this.ctx.currentTime;
-      const vol = running ? 0.085 : 0.055;
+      const vol = running ? 0.088 : 0.055;
 
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-      if (isIndoors) {
-        // Dry metallic hull step with short resonant ping
+      if (sector === 'D') {
+        // Cargo Hold: hollow resonant metal grating
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(175 + Math.random() * 25, now);
-        osc.frequency.exponentialRampToValueAtTime(68, now + 0.075);
-        gain.gain.setValueAtTime(vol, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-      } else {
-        // Wet deck thump
+        osc.frequency.setValueAtTime(210 + Math.random() * 28, now);
+        osc.frequency.exponentialRampToValueAtTime(76, now + 0.09);
+        gain.gain.setValueAtTime(vol * 1.05, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      } else if (sector === 'C') {
+        // Engine Room: heavier dull industrial thud
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(105 + Math.random() * 18, now);
-        osc.frequency.exponentialRampToValueAtTime(42, now + 0.065);
+        osc.frequency.setValueAtTime(92 + Math.random() * 14, now);
+        osc.frequency.exponentialRampToValueAtTime(34, now + 0.095);
+        gain.gain.setValueAtTime(vol * 1.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      } else if (isIndoors) {
+        // Corridor / Bridge: crisper dry interior step
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(165 + Math.random() * 24, now);
+        osc.frequency.exponentialRampToValueAtTime(64, now + 0.07);
         gain.gain.setValueAtTime(vol, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      } else {
+        // Wet outer deck: hollow steel + water tap
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(112 + Math.random() * 20, now);
+        osc.frequency.exponentialRampToValueAtTime(44, now + 0.065);
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
       }
       osc.connect(gain);
       gain.connect(this.sfxGain);
       osc.start(now);
-      osc.stop(now + 0.1);
+      osc.stop(now + 0.12);
     } catch {
       // Ignore
     }
+  }
+
+  // Distance-attenuated enemy footstep for proximity awareness
+  playEnemyStep(enemyType = 'mutant', dist = 10) {
+    try {
+      if (!this.ctx || this.ctx.state !== 'running' || dist > 18) return;
+      if (!this._ready('estep', enemyType === 'parasite' ? 280 : 420)) return;
+      const vol = this._distGain(dist) * (enemyType === 'parasite' ? 0.045 : 0.08);
+      if (vol <= 0.006) return;
+      this._thump({
+        f0: enemyType === 'parasite' ? 240 : 78,
+        f1: enemyType === 'parasite' ? 110 : 32,
+        dur: enemyType === 'parasite' ? 0.045 : 0.09,
+        gain: vol,
+        type: enemyType === 'parasite' ? 'triangle' : 'sine',
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
+  // Subtle heartbeat pulse when player HP is low (< 30)
+  updateTension(dt, hp, active) {
+    try {
+      if (!active || !this.ctx || this.ctx.state !== 'running' || hp <= 0 || hp >= 30) {
+        this._hbTimer = 0.25;
+        return;
+      }
+      this._hbTimer = (this._hbTimer ?? 0.25) - dt;
+      if (this._hbTimer <= 0) {
+        const urgency = Math.max(0, Math.min(1, (30 - hp) / 30));
+        const vol = 0.09 + urgency * 0.09;
+        const now = this.ctx.currentTime;
+        this._hbTimer = 0.95 - urgency * 0.35;
+        // Double thump: lub-dub
+        for (const [offset, f0, gainScale] of [[0, 62, 1.0], [0.18, 52, 0.72]]) {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f0, now + offset);
+          osc.frequency.exponentialRampToValueAtTime(28, now + offset + 0.14);
+          g.gain.setValueAtTime(vol * gainScale, now + offset);
+          g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.15);
+          osc.connect(g);
+          g.connect(this.sfxGain);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.16);
+        }
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  stopTension() {
+    this._hbTimer = 0.25;
   }
 
   playGunshot() {
@@ -667,6 +737,8 @@ export class AudioEngine {
         osc.start(now);
         osc.stop(now + 0.8);
         this._noiseBurst({ dur: 0.3, freq: 1200, q: 0.6, gain: 0.08 * vol });
+      } else if (kind === 'step') {
+        this.playEnemyStep(enemyType, dist);
       } else if (kind === 'attack') {
         if (!this._ready('eattack', 350)) return;
         // impacto pesado

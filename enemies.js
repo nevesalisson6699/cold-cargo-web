@@ -727,6 +727,11 @@ export function createEnemyManager({
             while (yDiff < -Math.PI) yDiff += Math.PI * 2;
             e.root.rotation.y += yDiff * Math.min(1, dt * 6);
             e.walkCycle += dt * (isParasite ? 12 : 4.5);
+            e.stepTimer = (e.stepTimer ?? 0.3) - dt;
+            if (e.stepTimer <= 0) {
+              e.stepTimer = isParasite ? 0.32 : 0.68;
+              onEnemySound?.('step', e.type, dist);
+            }
           }
         }
       }
@@ -762,6 +767,11 @@ export function createEnemyManager({
             pos.z += mz * chaseSpd * dt;
             resolveHorizontalCollision(pos, radius);
             e.walkCycle += dt * (isParasite ? 18 : 8.2);
+            e.stepTimer = (e.stepTimer ?? 0.25) - dt;
+            if (e.stepTimer <= 0) {
+              e.stepTimer = isParasite ? 0.24 : 0.42;
+              onEnemySound?.('step', e.type, dist);
+            }
           }
         }
 
