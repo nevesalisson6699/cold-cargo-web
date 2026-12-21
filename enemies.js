@@ -1,5 +1,5 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired)
-import { createCharacterTexturePack } from './textures.js?v=4';
+import { createCharacterTexturePack } from './textures.js?v=5';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -443,22 +443,23 @@ export function createEnemyManager({
 
   let nextId = 1;
 
-  // Pool of valid spawn points strictly away (> 14m) from the safe starting radio zone (0, 10)
+  // Pool of valid spawn points across 132x224m ship (strictly > 60m away from stern boat spawn (0, 48))
   const SPAWN_POOL = [
-    // Outer Tank Deck (far north edge, outside start view)
-    { sector: 'A', type: 'mutant', archetype: 'patroller', x: -4.2, z: -9.5, wps: [{ x: -4.2, z: -9.5 }, { x: 4.2, z: -9.5 }] },
-    { sector: 'A', type: 'parasite', archetype: 'runner', x: 4.4, z: -8.0, wps: [{ x: 4.4, z: -8.0 }, { x: 0.0, z: -10.2 }] },
-    // Ala de Alojamentos (corridor, lounge, mess)
-    { sector: 'B', type: 'mutant', archetype: 'stalker', x: 0.0, z: -19.5, wps: [{ x: -2.4, z: -19.5 }, { x: 2.4, z: -19.5 }, { x: 0, z: -23.5 }] },
-    { sector: 'B', type: 'parasite', archetype: 'runner', x: -2.8, z: -23.5, wps: [{ x: -2.8, z: -23.5 }, { x: 2.6, z: -23.0 }] },
+    // Tank Deck walkways (far north side)
+    { sector: 'A', type: 'mutant', archetype: 'patroller', x: -12.0, z: -20.0, wps: [{ x: -12.0, z: -20.0 }, { x: 12.0, z: -20.0 }] },
+    { sector: 'A', type: 'parasite', archetype: 'runner', x: 16.0, z: -12.0, wps: [{ x: 16.0, z: -12.0 }, { x: 0.0, z: -26.0 }] },
+    // Ala de Alojamentos (corridor, lounge, cabins, mess)
+    { sector: 'B', type: 'mutant', archetype: 'stalker', x: 0.0, z: -56.0, wps: [{ x: -6.0, z: -56.0 }, { x: 6.0, z: -56.0 }, { x: 0, z: -72.0 }] },
+    { sector: 'B', type: 'parasite', archetype: 'runner', x: -8.0, z: -72.0, wps: [{ x: -8.0, z: -72.0 }, { x: 8.0, z: -72.0 }] },
+    { sector: 'B', type: 'mutant', archetype: 'patroller', x: 14.0, z: -60.0, wps: [{ x: 12.0, z: -50.0 }, { x: 14.0, z: -74.0 }] },
     // Praça de Máquinas
-    { sector: 'C', type: 'mutant', archetype: 'brute', x: 13.5, z: -20.0, wps: [{ x: 11.2, z: -18.5 }, { x: 14.5, z: -24.5 }, { x: 11.5, z: -25.0 }] },
-    { sector: 'C', type: 'parasite', archetype: 'runner', x: 11.8, z: -26.2, wps: [{ x: 11.8, z: -26.2 }, { x: 14.5, z: -18.8 }] },
+    { sector: 'C', type: 'mutant', archetype: 'brute', x: 36.0, z: -54.0, wps: [{ x: 32.0, z: -50.0 }, { x: 40.0, z: -80.0 }] },
+    { sector: 'C', type: 'parasite', archetype: 'runner', x: 56.0, z: -68.0, wps: [{ x: 56.0, z: -50.0 }, { x: 56.0, z: -88.0 }] },
     // Porão de Carga
-    { sector: 'D', type: 'mutant', archetype: 'brute', x: -14.5, z: -24.5, wps: [{ x: -12.0, z: -22.5 }, { x: -18.5, z: -26.5 }, { x: -12.0, z: -28.0 }] },
-    { sector: 'D', type: 'parasite', archetype: 'runner', x: -19.5, z: -22.0, wps: [{ x: -17.5, z: -20.5 }, { x: -21.0, z: -26.5 }] },
+    { sector: 'D', type: 'mutant', archetype: 'brute', x: -42.0, z: -64.0, wps: [{ x: -36.0, z: -56.0 }, { x: -52.0, z: -76.0 }] },
+    { sector: 'D', type: 'parasite', archetype: 'runner', x: -54.0, z: -60.0, wps: [{ x: -54.0, z: -48.0 }, { x: -54.0, z: -80.0 }] },
     // Ponte de Comando
-    { sector: 'E', type: 'mutant', archetype: 'stalker', x: 0.0, z: -33.2, wps: [{ x: -3.2, z: -32.8 }, { x: 3.2, z: -32.8 }] },
+    { sector: 'E', type: 'mutant', archetype: 'stalker', x: 0.0, z: -108.0, wps: [{ x: -10.0, z: -106.0 }, { x: 10.0, z: -106.0 }] },
   ];
 
   function shuffle(arr) {
@@ -503,7 +504,7 @@ export function createEnemyManager({
   }
 
   let activeBoss = null;
-  function spawnBoss(x = 0, z = -47.5) {
+  function spawnBoss(x = 0, z = -142) {
     if (activeBoss && activeBoss.state !== 'MORTO') return activeBoss;
     activeBoss = spawnFromSpec({
       sector: 'E',
@@ -511,7 +512,7 @@ export function createEnemyManager({
       archetype: 'boss',
       x,
       z,
-      wps: [{ x: -4.5, z: -47.5 }, { x: 4.5, z: -47.5 }],
+      wps: [{ x: -12.0, z: -142 }, { x: 12.0, z: -142 }],
     }, true);
     return activeBoss;
   }
@@ -572,37 +573,35 @@ export function createEnemyManager({
   spawnInitialEnemies();
 
   function spawnGeneratorAmbush() {
-    // Backtracking reinforcement: parasite in Corridor + mutant on Deck
     enemies.push(createParasite({
       id: nextId++,
-      startX: 2.2,
-      startZ: -21.0,
-      waypoints: [{ x: -2.2, z: -21.0 }, { x: 2.2, z: -21.0 }],
+      startX: 6.0,
+      startZ: -66.0,
+      waypoints: [{ x: -6.0, z: -66.0 }, { x: 6.0, z: -66.0 }],
       isReinforcement: true,
     }));
     enemies.push(createMutant({
       id: nextId++,
-      startX: 5.5,
-      startZ: -6.5,
-      waypoints: [{ x: 2.0, z: -6.5 }, { x: 2.0, z: 3.5 }],
+      startX: 12.0,
+      startZ: -20.0,
+      waypoints: [{ x: -6.0, z: -20.0 }, { x: 12.0, z: -20.0 }],
       isReinforcement: true,
     }));
   }
 
   function spawnExtractionAmbush() {
-    // Final sprint ambush on Main Deck
     enemies.push(createParasite({
       id: nextId++,
-      startX: -3.2,
-      startZ: 4.0,
-      waypoints: [{ x: 0, z: 6.0 }, { x: -3.2, z: 2.0 }],
+      startX: -12.0,
+      startZ: -130.0,
+      waypoints: [{ x: 0, z: -136.0 }, { x: -12.0, z: -130.0 }],
       isReinforcement: true,
     }));
     enemies.push(createMutant({
       id: nextId++,
-      startX: 3.0,
-      startZ: 8.5,
-      waypoints: [{ x: -1.5, z: 9.5 }, { x: 3.0, z: 8.5 }],
+      startX: 12.0,
+      startZ: -130.0,
+      waypoints: [{ x: 0, z: -136.0 }, { x: 12.0, z: -130.0 }],
       isReinforcement: true,
     }));
   }

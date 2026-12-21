@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { AudioEngine } from './audio.js?v=4';
-import { SECTORS, getSectorAt, isIndoorsAt, createShipMap } from './map.js?v=4';
-import { createCharacterTexturePack } from './textures.js?v=4';
+import { AudioEngine } from './audio.js?v=5';
+import { SECTORS, getSectorAt, isIndoorsAt, createShipMap } from './map.js?v=5';
+import { createCharacterTexturePack } from './textures.js?v=5';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=4';
-import { createEnemyManager } from './enemies.js?v=4';
+} from './puzzles.js?v=5';
+import { createEnemyManager } from './enemies.js?v=5';
 import {
   createUI,
   loadGraphicsSettings,
@@ -22,9 +22,9 @@ import {
   DIFFICULTY_PRESETS,
   loadDifficulty,
   saveDifficulty,
-} from './ui.js?v=4';
+} from './ui.js?v=5';
 
-console.log('[COLD CARGO] v12.0');
+console.log('[COLD CARGO] v13.0 — 132x224m');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -96,11 +96,11 @@ const qaMode = new URLSearchParams(window.location.search).get('qa') === '1';
 let godMode = false;
 
 const SECTOR_TELEPORT_COORDS = {
-  A: { x: 0, z: 10 },
-  B: { x: 0, z: -21 },
-  C: { x: 14.5, z: -22 },
-  D: { x: -15.5, z: -23 },
-  E: { x: 0, z: -34 },
+  A: { x: 0, z: 48 },
+  B: { x: 0, z: -64 },
+  C: { x: 38, z: -68 },
+  D: { x: -42, z: -68 },
+  E: { x: 0, z: -108 },
 };
 
 // ---------------------------------------------------------------------------
@@ -117,14 +117,14 @@ container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x03060c);
-const fog = new THREE.FogExp2(0x03060c, 0.024);
+const fog = new THREE.FogExp2(0x050b14, 0.01);
 scene.fog = fog;
 
 const camera = new THREE.PerspectiveCamera(
   60,
   window.innerWidth / window.innerHeight,
   0.1,
-  360
+  750
 );
 scene.add(camera);
 
@@ -168,7 +168,7 @@ applyGraphicsSettings();
 // Third-Person Player (Articulated Greybox)
 // ---------------------------------------------------------------------------
 const playerGroup = new THREE.Group();
-playerGroup.position.set(0, 0, 10);
+playerGroup.position.set(0, 0, 48);
 scene.add(playerGroup);
 
 const playerBodyMeshes = [];
@@ -888,7 +888,7 @@ function getObjectiveTarget() {
 }
 
 function resetGame() {
-  playerGroup.position.set(0, 0, 10);
+  playerGroup.position.set(0, 0, 48);
   playerGroup.rotation.set(0, 0, 0);
   yaw = 0;
   pitch = 0.06;
@@ -1713,7 +1713,7 @@ function triggerInteract() {
     bossDefeatedNotified = false;
     shipMap.setExtractionBeacon(true);
     enemyManager.spawnExtractionAmbush();
-    enemyManager.spawnBoss?.(0, -47.5);
+    enemyManager.spawnBoss?.(0, -142);
     audio.playAlarm();
     audio.playRadioStatic(0.7);
     ui.showFeedback('SOCORRO ACIONADO! CORRA PARA A PROA!', 'finish', 2800);
@@ -2268,7 +2268,7 @@ function animate(now) {
 
   // Solitary radio intro sequence (auto-advances or cuts with squelch when player leaves start zone)
   if (radioIntroActive && started && !paused && !introActive && !gameOver && !missionComplete) {
-    if (Math.hypot(playerGroup.position.x, playerGroup.position.z - 10) > 10.5) {
+    if (Math.hypot(playerGroup.position.x, playerGroup.position.z - 48) > 26) {
       stopRadioIntro(true);
     } else {
       radioIntroTimer -= dt;
