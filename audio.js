@@ -284,6 +284,131 @@ export class AudioEngine {
 
   stopTension() {
     this._hbTimer = 0.25;
+    this._breathTimer = 0.5;
+    this._musicPulseTimer = 0.8;
+    try {
+      if (this._musicGain && this.ctx) {
+        this._musicGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.12);
+      }
+      if (this._heliGain && this.ctx) {
+        this._heliGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.12);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  playDodge() {
+    try {
+      if (!this.ensure()) return;
+      this._noiseBurst({ dur: 0.2, freq: 920, q: 0.9, gain: 0.2, type: 'bandpass' });
+      this._thump({ f0: 145, f1: 60, dur: 0.14, gain: 0.16, type: 'sine' });
+    } catch {
+      // Ignore
+    }
+  }
+
+  // Soft panting when stamina or HP is low
+  updateBreathing(dt, stamina, hp, active) {
+    try {
+      if (!active || !this.ctx || this.ctx.state !== 'running' || (stamina >= 48 && hp >= 40)) {
+        this._breathTimer = 0.5;
+        return;
+      }
+      this._breathTimer = (this._breathTimer ?? 0.5) - dt;
+      if (this._breathTimer <= 0) {
+        const fatigue = Math.max(
+          stamina < 48 ? (48 - stamina) / 48 : 0,
+          hp < 40 ? (40 - hp) / 40 : 0
+        );
+        this._breathTimer = 1.5 - fatigue * 0.65;
+        this._noiseBurst({ dur: 0.26, freq: 640 + fatigue * 320, q: 2.2, gain: 0.025 + fatigue * 0.04, type: 'bandpass' });
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  // Occasional eerie distant metallic bangs / muffled echoes
+  updateDistantEvents(dt, active) {
+    try {
+      if (!active || !this.ctx || this.ctx.state !== 'running') return;
+      this._distantTimer = (this._distantTimer ?? 14 + Math.random() * 14) - dt;
+      if (this._distantTimer <= 0) {
+        this._distantTimer = 16 + Math.random() * 18;
+        const pan = Math.random() * 2 - 1;
+        const bus = this._panBus(pan);
+        this._thump({ f0: 88 + Math.random() * 60, f1: 36, dur: 0.45, gain: 0.075, type: 'triangle', bus });
+        this._noiseBurst({ dur: 0.35, freq: 480 + Math.random() * 380, q: 3.5, gain: 0.032, type: 'bandpass', bus });
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  // Discrete continuous procedural tension music (accelerates in chase / Boss fight)
+  updateTensionMusic(dt, threatLevel = 0, active = false) {
+    try {
+      if (!active || !this.ctx || this.ctx.state !== 'running') {
+        if (this._musicGain && this.ctx) {
+          this._musicGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.2);
+        }
+        return;
+      }
+      const now = this.ctx.currentTime;
+      if (!this._musicDrone) {
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const lp = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        osc1.type = 'sawtooth';
+        osc2.type = 'triangle';
+        osc1.frequency.setValueAtTime(46.25, now); // low F#
+        osc2.frequency.setValueAtTime(65.41, now); // dissonant minor third/tritone drift
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(160, now);
+        g.gain.setValueAtTime(0.0, now);
+        osc1.connect(lp);
+        osc2.connect(lp);
+        lp.connect(g);
+        g.connect(this.ambientGain);
+        osc1.start();
+        osc2.start();
+        this._musicDrone = osc1;
+        this._musicDrone2 = osc2;
+        this._musicFilter = lp;
+        this._musicGain = g;
+      }
+      const lvl = Math.max(0, Math.min(1, threatLevel));
+      this._musicGain.gain.setTargetAtTime(0.025 + lvl * 0.055, now, 0.4);
+      this._musicFilter.frequency.setTargetAtTime(135 + lvl * 210, now, 0.35);
+
+      if (lvl > 0.25) {
+        this._musicPulseTimer = (this._musicPulseTimer ?? 0.6) - dt;
+        if (this._musicPulseTimer <= 0) {
+          this._musicPulseTimer = Math.max(0.36, 1.05 - lvl * 0.55);
+          this._thump({ f0: 74, f1: 36, dur: 0.16, gain: 0.04 + lvl * 0.055, type: 'sine', bus: this.ambientGain });
+        }
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  // Growing helicopter rotor thump-thump as rescue chopper approaches bow arena
+  updateHelicopterSound(dt, active, proximity = 0) {
+    try {
+      if (!active || !this.ctx || this.ctx.state !== 'running' || proximity <= 0.01) return;
+      this._heliTimer = (this._heliTimer ?? 0.18) - dt;
+      if (this._heliTimer <= 0) {
+        this._heliTimer = 0.175;
+        const p = Math.max(0, Math.min(1, proximity));
+        this._thump({ f0: 76, f1: 34, dur: 0.11, gain: 0.03 + p * 0.18, type: 'triangle', bus: this.ambientGain });
+        this._noiseBurst({ dur: 0.09, freq: 240 + p * 260, q: 1.4, gain: 0.02 + p * 0.075, type: 'lowpass', bus: this.ambientGain });
+      }
+    } catch {
+      // Ignore
+    }
   }
 
   playGunshot() {

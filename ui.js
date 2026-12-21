@@ -278,6 +278,8 @@ export function createUI({
   const elHud = document.getElementById('hud');
   const elStartMenu = document.getElementById('start-menu');
   const elStartRecord = document.getElementById('start-record');
+  const elBossHud = document.getElementById('boss-hud');
+  const elBossHpFill = document.getElementById('boss-hp-fill');
   const elPauseMenu = document.getElementById('pause-menu');
   const elPauseMain = document.getElementById('pause-main');
   const elPauseControls = document.getElementById('pause-controls');
@@ -534,6 +536,17 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     }
   }
   updateStartRecord(loadRecords());
+
+  function updateBossHUD(bossSnap) {
+    if (!elBossHud || !elBossHpFill) return;
+    if (!bossSnap || bossSnap.state === 'MORTO' || bossSnap.hp <= 0) {
+      elBossHud.classList.add('hidden');
+      return;
+    }
+    elBossHud.classList.remove('hidden');
+    const pct = Math.max(0, Math.min(100, (bossSnap.hp / Math.max(1, bossSnap.maxHP)) * 100));
+    elBossHpFill.style.width = `${pct.toFixed(1)}%`;
+  }
 
   function showStartMenu(visible) {
     elStartMenu.classList.toggle('hidden', !visible);
@@ -1070,6 +1083,7 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     syncDifficultyUI,
     showStartMenu,
     updateStartRecord,
+    updateBossHUD,
     showPauseMenu,
     showGameOver,
     showMissionComplete,

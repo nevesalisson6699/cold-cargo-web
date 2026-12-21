@@ -1,18 +1,18 @@
 // 5-Sector freighter map, interactive doors, storm visuals, and 2D minimap renderer
 
-import { WORLD_OBJECT_SPECS } from './puzzles.js';
-import { createTexturePack } from './textures.js';
+import { WORLD_OBJECT_SPECS } from './puzzles.js?v=4';
+import { createTexturePack } from './textures.js?v=4';
 
 export const SECTORS = {
-  A: { id: 'A', name: 'Setor A — Convés dos Tanques Criogênicos' },
+  A: { id: 'A', name: 'Setor A — Bote & Tanques Criogênicos' },
   B: { id: 'B', name: 'Setor B — Ala de Alojamentos' },
   C: { id: 'C', name: 'Setor C — Praça de Máquinas' },
   D: { id: 'D', name: 'Setor D — Porão de Carga' },
-  E: { id: 'E', name: 'Setor E — Ponte de Comando' },
+  E: { id: 'E', name: 'Setor E — Ponte & Proa (Arena Final)' },
 };
 
 export function getSectorAt(x, z) {
-  if (z <= -28 && x >= -8 && x <= 8) return 'E';
+  if (z <= -28 && x >= -14 && x <= 14) return 'E';
   if (z < -14 && x > 7) return 'C';
   if (z < -14 && x < -7) return 'D';
   if (z < -14 && x >= -7 && x <= 7) return 'B';
@@ -54,9 +54,9 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   }
 
   function resolveHorizontalCollision(pos, radius) {
-    // Broad outer hull clamp (individual walls provide exact sector shaping)
+    // Broad outer hull clamp (expanded ship length: z -56..18, 47x76 m)
     pos.x = THREE.MathUtils.clamp(pos.x, -23.6 + radius, 21.6 - radius);
-    pos.z = THREE.MathUtils.clamp(pos.z, -39.6 + radius, 17.6 - radius);
+    pos.z = THREE.MathUtils.clamp(pos.z, -55.4 + radius, 17.6 - radius);
 
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
@@ -458,8 +458,8 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   ocean.position.y = -2.4;
   scene.add(ocean);
 
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(47, 2.8, 60), hullMat);
-  hull.position.set(-1, -1.42, -11);
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(47, 2.8, 76), hullMat);
+  hull.position.set(-1, -1.42, -19);
   scene.add(hull);
 
   // Lighting (reused dynamically for indoor vs. outdoor contrast)
@@ -838,7 +838,80 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   addWall(0, H, -34, 16.6, 0.5, 12.6, roofMat, false);
   addWall(-8, H / 2, -34, 0.5, H, 12, innerWallMat, true);
   addWall(8, H / 2, -34, 0.5, H, 12, innerWallMat, true);
-  addWall(0, H / 2, -40, 16, H, 0.5, innerWallMat, true);
+  // Expanded bow exit door from Bridge (E) into Proa / Final Boss Arena (z: -56..-40)
+  addWall(-4.8, H / 2, -40, 6.4, H, 0.5, innerWallMat, true);
+  addWall(4.8, H / 2, -40, 6.4, H, 0.5, innerWallMat, true);
+  addWall(0, 4.7, -40, 3.2, 3.0, 0.5, innerWallMat, false);
+  addFloor(0, -48, 22, 16, deckMat);
+  buildRailSegment(-11, -56, 11, -56);
+  buildRailSegment(-11, -40, -11, -56);
+  buildRailSegment(11, -40, 11, -56);
+  addBoxCollider(-11.1, -48, 0.4, 16);
+  addBoxCollider(11.1, -48, 0.4, 16);
+  addBoxCollider(0, -56.1, 22, 0.4);
+  // Helipad 'H' ring & corner flare beacons on the bow arena
+  const heliPadRing = new THREE.Mesh(
+    new THREE.RingGeometry(3.2, 3.6, 24),
+    new THREE.MeshBasicMaterial({ color: 0xf0b429, side: THREE.DoubleSide, transparent: true, opacity: 0.72 })
+  );
+  heliPadRing.rotation.x = -Math.PI / 2;
+  heliPadRing.position.set(0, 0.03, -48.5);
+  scene.add(heliPadRing);
+  addFlickerBeacon(-9.5, 2.4, -54.5, 0xff4d4f, 0.2, 5.0);
+  addFlickerBeacon(9.5, 2.4, -54.5, 0xff4d4f, 1.8, 5.0);
+
+  // Infiltration Boat docked along stern starboard/center water edge (opening cutscene landmark)
+  const boatGroup = new THREE.Group();
+  boatGroup.position.set(-4.2, -1.5, 19.6);
+  const boatHull = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.75, 5.2), crateDarkMat);
+  boatGroup.add(boatHull);
+  const boatLamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), cryoGlowMat);
+  boatLamp.position.set(0, 0.9, -2.0);
+  boatGroup.add(boatLamp);
+  scene.add(boatGroup);
+
+  // Lightweight Rescue Helicopter (approaches bow arena during final boss fight)
+  const heliGroup = new THREE.Group();
+  heliGroup.visible = false;
+  heliGroup.position.set(0, 14, -95);
+  const heliBody = new THREE.Mesh(
+    new THREE.BoxGeometry(2.8, 1.9, 6.2),
+    new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.42, metalness: 0.35 })
+  );
+  heliGroup.add(heliBody);
+  const heliTail = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 4.8), crateDarkMat);
+  heliTail.position.set(0, 0.3, -5.0);
+  heliGroup.add(heliTail);
+  const heliRotor = new THREE.Group();
+  heliRotor.position.set(0, 1.2, 0.2);
+  const blade1 = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.08, 0.42), crateDarkMat);
+  const blade2 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 9.6), crateDarkMat);
+  heliRotor.add(blade1, blade2);
+  heliGroup.add(heliRotor);
+  const heliBeam = new THREE.Mesh(
+    new THREE.ConeGeometry(4.6, 12.5, 14, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
+  );
+  heliBeam.position.set(0, -6.5, 0);
+  heliGroup.add(heliBeam);
+  const heliStrobeMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+  const heliStrobe = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), heliStrobeMat);
+  heliStrobe.position.set(0, 1.35, -6.8);
+  heliGroup.add(heliStrobe);
+  scene.add(heliGroup);
+
+  function updateHelicopter(dt, active, progress, timeSec) {
+    heliGroup.visible = active;
+    if (!active) return;
+    const p = Math.max(0, Math.min(1, progress));
+    heliGroup.position.set(
+      Math.sin(timeSec * 0.65) * (1.2 - p * 0.7),
+      13.5 - p * 5.2 + Math.sin(timeSec * 2.1) * 0.28,
+      THREE.MathUtils.lerp(-96, -48.5, p)
+    );
+    heliRotor.rotation.y += dt * 22;
+    heliStrobeMat.color.setHex(Math.floor(timeSec * 4) % 2 === 0 ? 0xff2a2a : 0xf8fafc);
+  }
   addWall(-6.5, H / 2, -28, 3.0, H, 0.5, innerWallMat, true);
   addWall(6.5, H / 2, -28, 3.0, H, 0.5, innerWallMat, true);
 
@@ -1301,8 +1374,8 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     const pad = 16;
     const minX = -25;
     const maxX = 23;
-    const minZ = -41;
-    const maxZ = 19;
+    const minZ = -57;
+    const maxZ = 20;
     const spanX = maxX - minX;
     const spanZ = maxZ - minZ;
     const toX = (wx) => pad + ((wx - minX) / spanX) * (w - pad * 2);
@@ -1311,11 +1384,11 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     const scZ = (h - pad * 2) / spanZ;
 
     const sectorRects = [
-      { id: 'A', name: 'A: TANQUES', x: -16, z: -14, w: 32, d: 32 },
+      { id: 'A', name: 'A: BOTE/TANQUES', x: -16, z: -14, w: 32, d: 32 },
       { id: 'B', name: 'B: ALOJAM.', x: -7, z: -28, w: 14, d: 14 },
       { id: 'C', name: 'C: MÁQUINAS', x: 7, z: -30, w: 15, d: 16 },
       { id: 'D', name: 'D: PORÃO', x: -24, z: -32, w: 17, d: 18 },
-      { id: 'E', name: 'E: PONTE', x: -8, z: -40, w: 16, d: 12 },
+      { id: 'E', name: 'E: PONTE/PROA', x: -11, z: -56, w: 22, d: 28 },
     ];
 
     const isVisited = (id) => Boolean(visitedSectors && visitedSectors.has(id));
@@ -1484,6 +1557,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     unlockDoor,
     resetDoorsAndVisuals,
     update,
+    updateHelicopter,
     drawMinimap,
     drawRadar,
     drawFullMap,

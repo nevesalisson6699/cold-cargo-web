@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { AudioEngine } from './audio.js';
-import { SECTORS, getSectorAt, isIndoorsAt, createShipMap } from './map.js';
-import { createCharacterTexturePack } from './textures.js';
+import { AudioEngine } from './audio.js?v=4';
+import { SECTORS, getSectorAt, isIndoorsAt, createShipMap } from './map.js?v=4';
+import { createCharacterTexturePack } from './textures.js?v=4';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js';
-import { createEnemyManager } from './enemies.js';
+} from './puzzles.js?v=4';
+import { createEnemyManager } from './enemies.js?v=4';
 import {
   createUI,
   loadGraphicsSettings,
@@ -22,7 +22,9 @@ import {
   DIFFICULTY_PRESETS,
   loadDifficulty,
   saveDifficulty,
-} from './ui.js';
+} from './ui.js?v=4';
+
+console.log('[COLD CARGO] v12.0');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -570,6 +572,45 @@ let radioIntroActive = false;
 let radioIntroIndex = 0;
 let radioIntroTimer = 0;
 let delayedSpawnCount = 0;
+let dodgeTimer = 0;
+let dodgeCooldown = 0;
+let dodgeDirX = 0;
+let dodgeDirZ = -1;
+let heliActive = false;
+let heliProgress = 0;
+let bossDefeatedNotified = false;
+const reactedIds = new Set();
+
+function reactOnce(id, text, ms = 3600) {
+  if (reactedIds.has(id) || radioIntroActive) return;
+  reactedIds.add(id);
+  ui.showStorySubtitle(text, ms);
+}
+
+function triggerDodge() {
+  if (dodgeTimer > 0 || dodgeCooldown > 0 || staminaExhausted || stamina < 24) return;
+  stamina = Math.max(0, stamina - 26);
+  if (stamina <= 0) staminaExhausted = true;
+  dodgeTimer = 0.24;
+  dodgeCooldown = 0.9;
+  const sinY = Math.sin(yaw);
+  const cosY = Math.cos(yaw);
+  let dx = 0;
+  let dz = 0;
+  if (keys[controlSettings.keybinds.forward]) { dx -= sinY; dz -= cosY; }
+  if (keys[controlSettings.keybinds.backward]) { dx += sinY; dz += cosY; }
+  if (keys[controlSettings.keybinds.right]) { dx += cosY; dz -= sinY; }
+  if (keys[controlSettings.keybinds.left]) { dx -= cosY; dz += sinY; }
+  const len = Math.hypot(dx, dz);
+  if (len > 0.01) {
+    dodgeDirX = dx / len;
+    dodgeDirZ = dz / len;
+  } else {
+    dodgeDirX = -sinY;
+    dodgeDirZ = -cosY;
+  }
+  audio.playDodge?.();
+}
 
 function startRadioIntro() {
   radioIntroActive = true;
@@ -660,7 +701,7 @@ const enemyManager = createEnemyManager({
   shootables,
   resolveHorizontalCollision: shipMap.resolveHorizontalCollision,
   onPlayerDamage: (dmg) => {
-    if (gameOver || missionComplete || paused || introActive || ui.isMapOpen() || !started || godMode) return;
+    if (gameOver || missionComplete || paused || introActive || ui.isMapOpen() || !started || godMode || dodgeTimer > 0) return;
     let remaining = dmg;
     if (armor > 0) {
       const armorAbsorb = Math.min(armor, Math.round(dmg * 0.6));
@@ -920,6 +961,14 @@ function resetGame() {
   ui.hideIntro();
   stopRadioIntro(false);
   delayedSpawnCount = 0;
+  dodgeTimer = 0;
+  dodgeCooldown = 0;
+  heliActive = false;
+  heliProgress = 0;
+  bossDefeatedNotified = false;
+  reactedIds.clear();
+  ui.updateBossHUD?.(null);
+  shipMap.updateHelicopter?.(0, false, 0, 0);
   ui.showStorySubtitle('');
   ui.showGameOver(false);
   ui.showMissionComplete(false);
@@ -1060,6 +1109,11 @@ window.addEventListener('keydown', (e) => {
     flashlightOn = !flashlightOn;
     flashlight.visible = flashlightOn;
     audio.playFlashlightClick(flashlightOn);
+    return;
+  }
+
+  if ((e.code === 'KeyQ' || e.code === 'KeyC') && started && !paused && !gameOver && !missionComplete && !ui.isModalOpen()) {
+    triggerDodge();
     return;
   }
 
@@ -1654,12 +1708,16 @@ function triggerInteract() {
       return;
     }
     extractionReady = true;
+    heliActive = true;
+    heliProgress = 0.05;
+    bossDefeatedNotified = false;
     shipMap.setExtractionBeacon(true);
     enemyManager.spawnExtractionAmbush();
+    enemyManager.spawnBoss?.(0, -47.5);
     audio.playAlarm();
     audio.playRadioStatic(0.7);
-    ui.showFeedback('SOCORRO ACIONADO! CORRA PARA A POPA!', 'finish', 2600);
-    ui.showStorySubtitle('TRANSPONDER ATIVO — Equipe de contenção Helios a caminho para encerramento do ativo.', 5000);
+    ui.showFeedback('SOCORRO ACIONADO! CORRA PARA A PROA!', 'finish', 2800);
+    ui.showStorySubtitle('HELICÓPTERO A CAMINHO DA PROA — Derrote a Aberração da Carga!', 5200);
     return;
   }
 
@@ -2167,8 +2225,46 @@ function animate(now) {
     lastLaserEnd = null;
   }
 
-  // Subtle low-HP heartbeat / tension pulse
-  audio.updateTension?.(dt, playerHP, started && !paused && !gameOver && !missionComplete && !introActive && !ui.isMapOpen());
+  // Dodge dash burst (axis-separated wall-sliding collision)
+  if (dodgeCooldown > 0) dodgeCooldown = Math.max(0, dodgeCooldown - dt);
+  if (dodgeTimer > 0) {
+    dodgeTimer = Math.max(0, dodgeTimer - dt);
+    const dashSpeed = 13.5;
+    playerGroup.position.x += dodgeDirX * dashSpeed * dt;
+    shipMap.resolveHorizontalCollision(playerGroup.position, PLAYER_RADIUS);
+    playerGroup.position.z += dodgeDirZ * dashSpeed * dt;
+    shipMap.resolveHorizontalCollision(playerGroup.position, PLAYER_RADIUS);
+  }
+
+  // Subtle low-HP heartbeat / breathing / distant echoes / tension music
+  const activeSim = started && !paused && !gameOver && !missionComplete && !introActive && !ui.isMapOpen();
+  const bossSnap = enemyManager.getBossSnapshot?.();
+  ui.updateBossHUD?.(activeSim ? bossSnap : null);
+  audio.updateTension?.(dt, playerHP, activeSim);
+  audio.updateBreathing?.(dt, stamina, playerHP, activeSim);
+  audio.updateDistantEvents?.(dt, activeSim);
+  audio.updateTensionMusic?.(dt, enemyManager.getThreatLevel?.() || 0, activeSim);
+
+  // Helicopter approach during final Boss battle
+  if (heliActive && activeSim) {
+    heliProgress = Math.min(1, heliProgress + dt * 0.032);
+    shipMap.updateHelicopter?.(dt, true, heliProgress, shipTime);
+    audio.updateHelicopterSound?.(dt, true, heliProgress);
+    if (bossSnap && bossSnap.state === 'MORTO' && !bossDefeatedNotified) {
+      bossDefeatedNotified = true;
+      ui.showStorySubtitle('Voz do piloto: Área limpa! Corra para a balsa/extração agora!', 5000);
+    }
+  }
+
+  // Real-time internal monologue reactions (cooldown-gated, non-blocking)
+  if (activeSim) {
+    if (currentSector === 'B') reactOnce('enter_b', '“Alojamentos vazios... que silêncio pesado.”', 3600);
+    if (currentSector === 'C') reactOnce('enter_c', '“O gerador está aqui. Preciso religar a energia.”', 3600);
+    if (currentSector === 'D') reactOnce('enter_d', '“Porão congelando... algo se mexeu lá atrás.”', 3600);
+    if (!WEAPONS[weapon]?.melee && ammo <= 3 && reserveAmmo === 0) {
+      reactOnce('low_ammo', '“Droga... quase sem munição.”', 3000);
+    }
+  }
 
   // Solitary radio intro sequence (auto-advances or cuts with squelch when player leaves start zone)
   if (radioIntroActive && started && !paused && !introActive && !gameOver && !missionComplete) {
@@ -2316,6 +2412,10 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       weapon,
       ownedWeapons: WEAPON_ORDER.filter((id) => ownedWeapons.has(id)),
       weaponAmmo: JSON.parse(JSON.stringify(weaponAmmo)),
+      dodging: dodgeTimer > 0,
+      dodgeCooldown: Number(dodgeCooldown.toFixed(2)),
+      heliProgress: Number(heliProgress.toFixed(2)),
+      boss: enemyManager.getBossSnapshot?.() || null,
       isAiming,
       state: isReloading ? 'RECARREGANDO' : isAiming ? 'MIRANDO' : 'NORMAL',
       reloadProgress: Number(reloadProgress.toFixed(3)),

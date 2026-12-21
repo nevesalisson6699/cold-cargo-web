@@ -1,5 +1,5 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired)
-import { createCharacterTexturePack } from './textures.js';
+import { createCharacterTexturePack } from './textures.js?v=4';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -446,19 +446,19 @@ export function createEnemyManager({
   // Pool of valid spawn points strictly away (> 14m) from the safe starting radio zone (0, 10)
   const SPAWN_POOL = [
     // Outer Tank Deck (far north edge, outside start view)
-    { sector: 'A', type: 'mutant', x: -4.2, z: -9.5, wps: [{ x: -4.2, z: -9.5 }, { x: 4.2, z: -9.5 }] },
-    { sector: 'A', type: 'parasite', x: 4.4, z: -8.0, wps: [{ x: 4.4, z: -8.0 }, { x: 0.0, z: -10.2 }] },
+    { sector: 'A', type: 'mutant', archetype: 'patroller', x: -4.2, z: -9.5, wps: [{ x: -4.2, z: -9.5 }, { x: 4.2, z: -9.5 }] },
+    { sector: 'A', type: 'parasite', archetype: 'runner', x: 4.4, z: -8.0, wps: [{ x: 4.4, z: -8.0 }, { x: 0.0, z: -10.2 }] },
     // Ala de Alojamentos (corridor, lounge, mess)
-    { sector: 'B', type: 'mutant', x: 0.0, z: -19.5, wps: [{ x: -2.4, z: -19.5 }, { x: 2.4, z: -19.5 }, { x: 0, z: -23.5 }] },
-    { sector: 'B', type: 'parasite', x: -2.8, z: -23.5, wps: [{ x: -2.8, z: -23.5 }, { x: 2.6, z: -23.0 }] },
+    { sector: 'B', type: 'mutant', archetype: 'stalker', x: 0.0, z: -19.5, wps: [{ x: -2.4, z: -19.5 }, { x: 2.4, z: -19.5 }, { x: 0, z: -23.5 }] },
+    { sector: 'B', type: 'parasite', archetype: 'runner', x: -2.8, z: -23.5, wps: [{ x: -2.8, z: -23.5 }, { x: 2.6, z: -23.0 }] },
     // Praça de Máquinas
-    { sector: 'C', type: 'mutant', x: 13.5, z: -20.0, wps: [{ x: 11.2, z: -18.5 }, { x: 14.5, z: -24.5 }, { x: 11.5, z: -25.0 }] },
-    { sector: 'C', type: 'parasite', x: 11.8, z: -26.2, wps: [{ x: 11.8, z: -26.2 }, { x: 14.5, z: -18.8 }] },
+    { sector: 'C', type: 'mutant', archetype: 'brute', x: 13.5, z: -20.0, wps: [{ x: 11.2, z: -18.5 }, { x: 14.5, z: -24.5 }, { x: 11.5, z: -25.0 }] },
+    { sector: 'C', type: 'parasite', archetype: 'runner', x: 11.8, z: -26.2, wps: [{ x: 11.8, z: -26.2 }, { x: 14.5, z: -18.8 }] },
     // Porão de Carga
-    { sector: 'D', type: 'mutant', x: -14.5, z: -24.5, wps: [{ x: -12.0, z: -22.5 }, { x: -18.5, z: -26.5 }, { x: -12.0, z: -28.0 }] },
-    { sector: 'D', type: 'parasite', x: -19.5, z: -22.0, wps: [{ x: -17.5, z: -20.5 }, { x: -21.0, z: -26.5 }] },
+    { sector: 'D', type: 'mutant', archetype: 'brute', x: -14.5, z: -24.5, wps: [{ x: -12.0, z: -22.5 }, { x: -18.5, z: -26.5 }, { x: -12.0, z: -28.0 }] },
+    { sector: 'D', type: 'parasite', archetype: 'runner', x: -19.5, z: -22.0, wps: [{ x: -17.5, z: -20.5 }, { x: -21.0, z: -26.5 }] },
     // Ponte de Comando
-    { sector: 'E', type: 'mutant', x: 0.0, z: -33.2, wps: [{ x: -3.2, z: -32.8 }, { x: 3.2, z: -32.8 }] },
+    { sector: 'E', type: 'mutant', archetype: 'stalker', x: 0.0, z: -33.2, wps: [{ x: -3.2, z: -32.8 }, { x: 3.2, z: -32.8 }] },
   ];
 
   function shuffle(arr) {
@@ -472,13 +472,69 @@ export function createEnemyManager({
 
   function spawnFromSpec(spec, isReinforcement = false) {
     const factory = spec.type === 'parasite' ? createParasite : createMutant;
-    enemies.push(factory({
+    const e = factory({
       id: nextId++,
       startX: spec.x,
       startZ: spec.z,
       waypoints: spec.wps,
       isReinforcement,
-    }));
+    });
+    e.archetype = spec.archetype || (spec.type === 'parasite' ? 'runner' : 'patroller');
+    if (e.archetype === 'brute') {
+      e.maxHP = Math.round(e.maxHP * 1.9);
+      e.hp = e.maxHP;
+      e.root.scale.setScalar(1.26);
+      e.speedMult = 0.78;
+      e.bodyMat.color.multiplyScalar(0.82);
+    } else if (e.archetype === 'stalker') {
+      e.speedMult = 1.18;
+      e.bodyMat.color.multiplyScalar(0.58);
+    } else if (e.archetype === 'boss') {
+      e.maxHP = Math.round(520 * difficulty.hpMult);
+      e.hp = e.maxHP;
+      e.root.scale.setScalar(1.68);
+      e.speedMult = 0.96;
+      e.state = 'PERSEGUINDO';
+      e.bodyMat.color.setHex(0x4a1f24);
+      e.headMat.color.setHex(0x3a1014);
+    }
+    enemies.push(e);
+    return e;
+  }
+
+  let activeBoss = null;
+  function spawnBoss(x = 0, z = -47.5) {
+    if (activeBoss && activeBoss.state !== 'MORTO') return activeBoss;
+    activeBoss = spawnFromSpec({
+      sector: 'E',
+      type: 'mutant',
+      archetype: 'boss',
+      x,
+      z,
+      wps: [{ x: -4.5, z: -47.5 }, { x: 4.5, z: -47.5 }],
+    }, true);
+    return activeBoss;
+  }
+
+  function getBossSnapshot() {
+    if (!activeBoss) return null;
+    return {
+      hp: Math.max(0, Math.round(activeBoss.hp)),
+      maxHP: activeBoss.maxHP,
+      state: activeBoss.state,
+    };
+  }
+
+  function getThreatLevel() {
+    let level = 0;
+    for (const e of enemies) {
+      if (e.state === 'MORTO') continue;
+      if (e.archetype === 'boss') level = Math.max(level, 1.0);
+      else if (e.state === 'ATACANDO') level = Math.max(level, 0.85);
+      else if (e.state === 'PERSEGUINDO') level = Math.max(level, 0.62);
+      else if (e.state === 'INVESTIGANDO') level = Math.max(level, 0.3);
+    }
+    return level;
   }
 
   function spawnInitialEnemies() {
@@ -1091,6 +1147,7 @@ export function createEnemyManager({
     }
     crushParticles.length = 0;
     nextId = 1;
+    activeBoss = null;
     spawnInitialEnemies();
   }
 
@@ -1143,6 +1200,9 @@ export function createEnemyManager({
     spawnGeneratorAmbush,
     spawnExtractionAmbush,
     spawnDelayedReinforcement,
+    spawnBoss,
+    getBossSnapshot,
+    getThreatLevel,
     update,
     reset,
     getDebugSnapshot,

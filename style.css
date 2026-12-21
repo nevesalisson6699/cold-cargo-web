@@ -1064,4 +1064,12 @@ select {
 #weapon-slots i.own { opacity: 1; }
 #weapon-slots i.active { color: #0b1118; background: #38bdf8; border-color: #38bdf8; opacity: 1; }
 .start-record { margin: -8px 0 12px; font-family: Consolas, monospace; font-size: 11px; letter-spacing: 0.8px; color: #f0b429; }
+.build-version { position: fixed; right: 14px; bottom: 10px; font-family: Consolas, monospace; font-size: 10px; letter-spacing: 1px; color: rgba(180,200,220,0.5); }
+#boss-hud { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); width: min(440px, 78vw); padding: 6px 12px 9px; background: rgba(14,8,10,0.82); border: 1px solid rgba(255,77,79,0.55); border-radius: 4px; z-index: 15; text-align: center; }
+.boss-title { font-family: Consolas, monospace; font-size: 11px; letter-spacing: 2px; color: #ff6b6b; margin-bottom: 5px; font-weight: 700; }
+.boss-bar { width: 100%; height: 9px; background: rgba(255,255,255,0.12); border-radius: 3px; overflow: hidden; }
+#boss-hp-fill { width: 100%; height: 100%; background: linear-gradient(90deg, #b91c1c, #ff4d4f); transition: width 0.08s linear; }
+#intro-overlay::before, #intro-overlay::after { content: ''; position: fixed; left: 0; right: 0; height: 9vh; background: #000; z-index: 1; pointer-events: none; }
+#intro-overlay::before { top: 0; }
+#intro-overlay::after { bottom: 0; }
 @media (max-height: 460px) { #weapon-name { font-size: 9.5px; } #weapon-slots i { font-size: 8px; padding: 0 3px; } }
