@@ -4,9 +4,9 @@ import { WORLD_OBJECT_SPECS } from './puzzles.js';
 import { createTexturePack } from './textures.js';
 
 export const SECTORS = {
-  A: { id: 'A', name: 'Setor A — Convés Principal' },
-  B: { id: 'B', name: 'Setor B — Corredor Central' },
-  C: { id: 'C', name: 'Setor C — Sala de Máquinas' },
+  A: { id: 'A', name: 'Setor A — Convés dos Tanques Criogênicos' },
+  B: { id: 'B', name: 'Setor B — Ala de Alojamentos' },
+  C: { id: 'C', name: 'Setor C — Praça de Máquinas' },
   D: { id: 'D', name: 'Setor D — Porão de Carga' },
   E: { id: 'E', name: 'Setor E — Ponte de Comando' },
 };
@@ -463,13 +463,13 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   scene.add(hull);
 
   // Lighting (reused dynamically for indoor vs. outdoor contrast)
-  const BASE_HEMI_OUT = 0.50;
-  const BASE_HEMI_IN_OFF = 0.22;
-  const BASE_HEMI_IN_ON = 0.34;
-  const hemiLight = new THREE.HemisphereLight(0x466488, 0x0e141c, BASE_HEMI_OUT);
+  const BASE_HEMI_OUT = 0.46;
+  const BASE_HEMI_IN_OFF = 0.17;
+  const BASE_HEMI_IN_ON = 0.32;
+  const hemiLight = new THREE.HemisphereLight(0x3f608a, 0x0b1118, BASE_HEMI_OUT);
   scene.add(hemiLight);
 
-  const BASE_MOON_INTENSITY = 0.64;
+  const BASE_MOON_INTENSITY = 0.62;
   const moonLight = new THREE.DirectionalLight(0x7ca2d4, BASE_MOON_INTENSITY);
   moonLight.position.set(18, 32, 18);
   moonLight.castShadow = true;
@@ -550,6 +550,49 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   }
   addCrateStack(-13.6, 15.0, 1.4, 1.0, 1.2, true, true);
   addCrateStack(13.6, 15.0, 1.4, 0.95, 1.1, false, true);
+
+  // Expanded Cryo-Gas Freighter landmarks: 3 spherical cryogenic tanks + interconnecting pipes + smokestack
+  const cryoTankMat = new THREE.MeshStandardMaterial({
+    color: 0xb7c9d8,
+    map: texPack.metalWall.map,
+    bumpMap: texPack.metalWall.bumpMap,
+    bumpScale: 0.035,
+    roughness: 0.42,
+    metalness: 0.62,
+  });
+  const cryoRingMat = new THREE.MeshStandardMaterial({ color: 0x3b4d5f, roughness: 0.48, metalness: 0.72 });
+  const cryoGlowMat = new THREE.MeshBasicMaterial({ color: 0x5cc8ff });
+  for (const [tx, tz] of [[-12.8, 4.4], [-12.8, -4.4], [12.8, -4.4]]) {
+    const tank = new THREE.Mesh(new THREE.SphereGeometry(2.35, 18, 14), cryoTankMat);
+    tank.position.set(tx, 3.85, tz);
+    tank.castShadow = true;
+    scene.add(tank);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(2.38, 0.14, 8, 22), cryoRingMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.set(tx, 3.85, tz);
+    scene.add(band);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), cryoGlowMat);
+    beacon.position.set(tx, 6.28, tz);
+    scene.add(beacon);
+  }
+  // Overhead cryogenic pipelines connecting the spherical tanks
+  addPipe(-12.8, 5.2, 0.0, 9.2, 0.2, 'z', cryoRingMat);
+  addPipe(0.0, 5.4, -4.4, 25.6, 0.2, 'x', cryoRingMat);
+  // Cargo smokestack / exhaust funnel above superstructure
+  const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.55, 5.6, 12), rustPipeMat);
+  stack.position.set(13.8, 8.8, -16.5);
+  scene.add(stack);
+  const stackBand = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.32, 0.7, 12), hazardMat);
+  stackBand.position.set(13.8, 10.6, -16.5);
+  scene.add(stackBand);
+  // Starting Watch/Radio Shelter corner at stern (open front along -Z for clear exit)
+  const radioDesk = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 0.7), crateDarkMat);
+  radioDesk.position.set(-2.2, 0.5, 11.4);
+  scene.add(radioDesk);
+  const deskLed = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.16, 0.06), cryoGlowMat);
+  deskLed.position.set(-2.2, 1.12, 11.15);
+  scene.add(deskLed);
+  addFlickerBeacon(-2.2, 2.2, 11.4, 0x5cc8ff, 0.9, 1.6);
 
   // Extraction Raft at stern (0, 0, 15.5)
   const raftGroup = new THREE.Group();
@@ -656,6 +699,38 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   addFlickerBeacon(-4.2, 2.6, -25.4, 0xff9f1c, 2.4, 2.5);
   addCrateStack(5.6, -15.4, 1.2, 0.9, 1.2, true, true);
 
+  // Expanded Ala de Alojamentos: crew bunks, lockers, lounge round table & mess table (non-blocking)
+  const bunkMat = new THREE.MeshStandardMaterial({ color: 0x3f4c58, roughness: 0.85, metalness: 0.15 });
+  const mattressMat = new THREE.MeshStandardMaterial({ color: 0x5a636c, roughness: 0.92, metalness: 0.02 });
+  // Crew cabins along west/east flanks (tucked close to walls so central corridor stays clear)
+  for (const bx of [-5.85, 5.85]) {
+    const bunk = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.25, 2.0), bunkMat);
+    bunk.position.set(bx, 0.45, -23.6);
+    scene.add(bunk);
+    const matt = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 1.86), mattressMat);
+    matt.position.set(bx, 0.65, -23.6);
+    scene.add(matt);
+    const topBunk = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.2, 2.0), bunkMat);
+    topBunk.position.set(bx, 1.55, -23.6);
+    scene.add(topBunk);
+    const locker = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.0, 0.85), crateDarkMat);
+    locker.position.set(bx, 1.0, -17.8);
+    scene.add(locker);
+  }
+  // Small lounge round table (west side of corridor) & mess/galley counter (east side)
+  const loungeTable = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 12), crateMat);
+  loungeTable.position.set(-5.35, 0.78, -26.2);
+  scene.add(loungeTable);
+  const loungeLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 0.76, 8), crateDarkMat);
+  loungeLeg.position.set(-5.35, 0.38, -26.2);
+  scene.add(loungeLeg);
+  const messTable = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.09, 2.4), crateMat);
+  messTable.position.set(5.4, 0.78, -25.4);
+  scene.add(messTable);
+  const messBase = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.74, 2.0), crateDarkMat);
+  messBase.position.set(5.4, 0.37, -25.4);
+  scene.add(messBase);
+
   // =========================================================================
   // SECTOR C — ENGINE ROOM (x: 7..22, z: -30..-14)
   // =========================================================================
@@ -715,6 +790,16 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   addFlickerBeacon(14.8, 2.6, -27.8, 0xff9f1c, 1.1, 3.1);
   addCrateStack(20.4, -28.4, 1.3, 1.0, 1.3, true, true);
   addCrateStack(8.8, -15.4, 1.2, 0.85, 1.0, false, true);
+
+  // Secondary compressor drum & valve wheel in Praça de Máquinas
+  const compDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 2.6, 12), cryoRingMat);
+  compDrum.rotation.z = Math.PI / 2;
+  compDrum.position.set(14.5, 4.1, -24.5);
+  scene.add(compDrum);
+  const valveWheel = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.045, 6, 12), hazardMat);
+  valveWheel.position.set(21.45, 1.6, -21.2);
+  valveWheel.rotation.y = Math.PI / 2;
+  scene.add(valveWheel);
 
   // =========================================================================
   // SECTOR D — CARGO HOLD (x: -24..-7, z: -32..-14)
@@ -883,9 +968,9 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
       d.panel.position.y = THREE.MathUtils.lerp(d.panel.position.y, target, Math.min(1, dt * 6));
     }
 
-    // Fog density adapted to indoor/outdoor + graphics quality (strong contrast)
-    const baseOut = graphicsQuality === 'low' ? 0.019 : graphicsQuality === 'high' ? 0.024 : 0.021;
-    const targetFog = isIndoors ? (generatorActive ? 0.009 : 0.013) : baseOut;
+    // Fog density adapted to indoor/outdoor + graphics quality (cold dense fog outdoors)
+    const baseOut = graphicsQuality === 'low' ? 0.022 : graphicsQuality === 'high' ? 0.028 : 0.025;
+    const targetFog = isIndoors ? (generatorActive ? 0.010 : 0.015) : baseOut;
     scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, targetFog, Math.min(1, dt * 4));
 
     // Indoor vs. outdoor ambient/moonlight contrast (reusing existing lights)
@@ -903,9 +988,9 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     }
     if (!generatorActive) {
       for (let i = 0; i < emergencyLights.length; i++) {
-        const pulse = 0.82 + 0.18 * Math.sin(timeSec * 2.6 + i * 1.37);
-        const drop = Math.sin(timeSec * 13.7 + i * 4.1) > 0.94 ? 0.45 : 1.0;
-        emergencyLights[i].intensity = 11 * pulse * drop;
+        const pulse = 0.72 + 0.28 * Math.sin(timeSec * (2.3 + i * 0.4) + i * 1.37);
+        const drop = Math.sin(timeSec * (11.7 + i * 2.1) + i * 4.1) > 0.88 ? 0.3 : 1.0;
+        emergencyLights[i].intensity = 9.5 * pulse * drop;
       }
     }
 
@@ -1226,11 +1311,11 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     const scZ = (h - pad * 2) / spanZ;
 
     const sectorRects = [
-      { id: 'A', name: 'SETOR A', x: -16, z: -14, w: 32, d: 32 },
-      { id: 'B', name: 'SETOR B', x: -7, z: -28, w: 14, d: 14 },
-      { id: 'C', name: 'SETOR C', x: 7, z: -30, w: 15, d: 16 },
-      { id: 'D', name: 'SETOR D', x: -24, z: -32, w: 17, d: 18 },
-      { id: 'E', name: 'SETOR E', x: -8, z: -40, w: 16, d: 12 },
+      { id: 'A', name: 'A: TANQUES', x: -16, z: -14, w: 32, d: 32 },
+      { id: 'B', name: 'B: ALOJAM.', x: -7, z: -28, w: 14, d: 14 },
+      { id: 'C', name: 'C: MÁQUINAS', x: 7, z: -30, w: 15, d: 16 },
+      { id: 'D', name: 'D: PORÃO', x: -24, z: -32, w: 17, d: 18 },
+      { id: 'E', name: 'E: PONTE', x: -8, z: -40, w: 16, d: 12 },
     ];
 
     const isVisited = (id) => Boolean(visitedSectors && visitedSectors.has(id));

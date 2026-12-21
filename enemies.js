@@ -443,52 +443,74 @@ export function createEnemyManager({
 
   let nextId = 1;
 
+  // Pool of valid spawn points strictly away (> 14m) from the safe starting radio zone (0, 10)
+  const SPAWN_POOL = [
+    // Outer Tank Deck (far north edge, outside start view)
+    { sector: 'A', type: 'mutant', x: -4.2, z: -9.5, wps: [{ x: -4.2, z: -9.5 }, { x: 4.2, z: -9.5 }] },
+    { sector: 'A', type: 'parasite', x: 4.4, z: -8.0, wps: [{ x: 4.4, z: -8.0 }, { x: 0.0, z: -10.2 }] },
+    // Ala de Alojamentos (corridor, lounge, mess)
+    { sector: 'B', type: 'mutant', x: 0.0, z: -19.5, wps: [{ x: -2.4, z: -19.5 }, { x: 2.4, z: -19.5 }, { x: 0, z: -23.5 }] },
+    { sector: 'B', type: 'parasite', x: -2.8, z: -23.5, wps: [{ x: -2.8, z: -23.5 }, { x: 2.6, z: -23.0 }] },
+    // Praça de Máquinas
+    { sector: 'C', type: 'mutant', x: 13.5, z: -20.0, wps: [{ x: 11.2, z: -18.5 }, { x: 14.5, z: -24.5 }, { x: 11.5, z: -25.0 }] },
+    { sector: 'C', type: 'parasite', x: 11.8, z: -26.2, wps: [{ x: 11.8, z: -26.2 }, { x: 14.5, z: -18.8 }] },
+    // Porão de Carga
+    { sector: 'D', type: 'mutant', x: -14.5, z: -24.5, wps: [{ x: -12.0, z: -22.5 }, { x: -18.5, z: -26.5 }, { x: -12.0, z: -28.0 }] },
+    { sector: 'D', type: 'parasite', x: -19.5, z: -22.0, wps: [{ x: -17.5, z: -20.5 }, { x: -21.0, z: -26.5 }] },
+    // Ponte de Comando
+    { sector: 'E', type: 'mutant', x: 0.0, z: -33.2, wps: [{ x: -3.2, z: -32.8 }, { x: 3.2, z: -32.8 }] },
+  ];
+
+  function shuffle(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function spawnFromSpec(spec, isReinforcement = false) {
+    const factory = spec.type === 'parasite' ? createParasite : createMutant;
+    enemies.push(factory({
+      id: nextId++,
+      startX: spec.x,
+      startZ: spec.z,
+      waypoints: spec.wps,
+      isReinforcement,
+    }));
+  }
+
   function spawnInitialEnemies() {
-    // Sector A — Main Deck Mutant
-    enemies.push(createMutant({
-      id: nextId++,
-      startX: 0,
-      startZ: -2.0,
-      waypoints: [{ x: -2.8, z: -2.0 }, { x: 2.8, z: -2.0 }, { x: 2.8, z: -7.5 }, { x: -2.8, z: -7.5 }],
-    }));
+    // Guarantee player starts alone (>14m from (0, 10)) and randomize positions each run
+    const picked = new Set();
+    const bySector = ['A', 'B', 'C', 'D', 'E'];
+    for (const sec of bySector) {
+      const candidates = shuffle(SPAWN_POOL.filter((s) => s.sector === sec));
+      if (candidates.length > 0) {
+        spawnFromSpec(candidates[0], false);
+        picked.add(candidates[0]);
+      }
+    }
+    // Add 1 extra randomized ambush unit in C or D for variety
+    const extras = shuffle(SPAWN_POOL.filter((s) => !picked.has(s) && (s.sector === 'C' || s.sector === 'D')));
+    if (extras.length > 0) spawnFromSpec(extras[0], false);
+  }
 
-    // Sector B — Central Corridor Mutant
-    enemies.push(createMutant({
-      id: nextId++,
-      startX: 0,
-      startZ: -19.5,
-      waypoints: [{ x: -2.4, z: -19.5 }, { x: 2.4, z: -19.5 }, { x: 0, z: -23.5 }],
-    }));
-
-    // Sector C — Engine Room Mutant
-    enemies.push(createMutant({
-      id: nextId++,
-      startX: 13.5,
-      startZ: -20.0,
-      waypoints: [{ x: 11.2, z: -18.5 }, { x: 14.5, z: -24.5 }, { x: 11.5, z: -25.0 }],
-    }));
-
-    // Sector D — Cargo Hold Mutant + Fast Parasite ambush
-    enemies.push(createMutant({
-      id: nextId++,
-      startX: -14.5,
-      startZ: -24.5,
-      waypoints: [{ x: -12.0, z: -22.5 }, { x: -18.5, z: -26.5 }, { x: -12.0, z: -28.0 }],
-    }));
-    enemies.push(createParasite({
-      id: nextId++,
-      startX: -19.5,
-      startZ: -22.0,
-      waypoints: [{ x: -17.5, z: -20.5 }, { x: -21.0, z: -26.5 }],
-    }));
-
-    // Sector E — Bridge Mutant
-    enemies.push(createMutant({
-      id: nextId++,
-      startX: 0,
-      startZ: -33.2,
-      waypoints: [{ x: -3.2, z: -32.8 }, { x: 3.2, z: -32.8 }],
-    }));
+  function spawnDelayedReinforcement(playerPos, camera) {
+    const fwdX = camera ? -Math.sin(camera.rotation.y || 0) : 0;
+    const fwdZ = camera ? -Math.cos(camera.rotation.y || 0) : -1;
+    const candidates = shuffle(SPAWN_POOL).filter((s) => {
+      if (!playerPos) return true;
+      const dx = s.x - playerPos.x;
+      const dz = s.z - playerPos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 14) return false;
+      const dot = (fwdX * dx + fwdZ * dz) / Math.max(0.01, dist);
+      return dot < 0.35; // outside player's forward field of view
+    });
+    const pick = candidates[0] || shuffle(SPAWN_POOL)[0];
+    if (pick) spawnFromSpec(pick, true);
   }
 
   spawnInitialEnemies();
@@ -1120,6 +1142,7 @@ export function createEnemyManager({
     alertByGunshot,
     spawnGeneratorAmbush,
     spawnExtractionAmbush,
+    spawnDelayedReinforcement,
     update,
     reset,
     getDebugSnapshot,

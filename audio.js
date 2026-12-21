@@ -932,6 +932,28 @@ export class AudioEngine {
     }
   }
 
+  // Walkie-talkie transmission beep / squelch click for solitary radio intro
+  playRadioSquelch(opening = true) {
+    try {
+      if (!this.ensure()) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(opening ? 1320 : 880, now);
+      osc.frequency.exponentialRampToValueAtTime(opening ? 1680 : 420, now + 0.06);
+      g.gain.setValueAtTime(0.045, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.08);
+      this.playRadioStatic(opening ? 0.35 : 0.18);
+    } catch {
+      // Ignore
+    }
+  }
+
   playSystemBeep() {
     try {
       if (!this.ensure()) return;

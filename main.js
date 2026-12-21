@@ -558,6 +558,36 @@ const INTRO_SHOTS = [
 ];
 const INTRO_TOTAL_DURATION = INTRO_SHOTS.length * INTRO_SHOT_DURATION;
 
+// Solitary non-blocking radio intro sequence (stops cleanly if finished or player walks away)
+const RADIO_INTRO_LINES = [
+  'Rádio: ...alô? Alguém na escuta no M/V Meridian-4?...',
+  'Rádio: ...não faça barulho... a energia caiu e a tempestade piorou...',
+  'Rádio: ...algo acordou nos alojamentos perto dos tanques criogênicos...',
+  'Rádio: ...se estiver vivo, pegue o cartão no porão e religue o gerador...',
+  'Rádio: ...corra para a ponte... [chiado]...',
+];
+let radioIntroActive = false;
+let radioIntroIndex = 0;
+let radioIntroTimer = 0;
+let delayedSpawnCount = 0;
+
+function startRadioIntro() {
+  radioIntroActive = true;
+  radioIntroIndex = 0;
+  radioIntroTimer = 3.6;
+  audio.playRadioSquelch?.(true);
+  ui.showStorySubtitle(RADIO_INTRO_LINES[0], 3500);
+}
+
+function stopRadioIntro(withSquelch = false) {
+  if (!radioIntroActive) return;
+  radioIntroActive = false;
+  radioIntroIndex = 0;
+  radioIntroTimer = 0;
+  if (withSquelch) audio.playRadioSquelch?.(false);
+  ui.showStorySubtitle('');
+}
+
 let playerHP = PLAYER_MAX_HP;
 let armor = PLAYER_INITIAL_ARMOR;
 let stamina = PLAYER_MAX_STAMINA;
@@ -764,8 +794,7 @@ function finishIntro() {
   introElapsed = 0;
   ui.hideIntro();
   requestPointerLockSafe();
-  audio.playRadioStatic(0.6);
-  ui.showStorySubtitle('Rádio: ...Tomás, perdeu sinal... balsa na popa sem energia...', 4500);
+  startRadioIntro();
 }
 
 function exitPointerLockSafe() {
@@ -889,6 +918,8 @@ function resetGame() {
   enemyManager.reset();
   ui.closeModals();
   ui.hideIntro();
+  stopRadioIntro(false);
+  delayedSpawnCount = 0;
   ui.showStorySubtitle('');
   ui.showGameOver(false);
   ui.showMissionComplete(false);
@@ -2138,6 +2169,37 @@ function animate(now) {
 
   // Subtle low-HP heartbeat / tension pulse
   audio.updateTension?.(dt, playerHP, started && !paused && !gameOver && !missionComplete && !introActive && !ui.isMapOpen());
+
+  // Solitary radio intro sequence (auto-advances or cuts with squelch when player leaves start zone)
+  if (radioIntroActive && started && !paused && !introActive && !gameOver && !missionComplete) {
+    if (Math.hypot(playerGroup.position.x, playerGroup.position.z - 10) > 10.5) {
+      stopRadioIntro(true);
+    } else {
+      radioIntroTimer -= dt;
+      if (radioIntroTimer <= 0) {
+        radioIntroIndex += 1;
+        if (radioIntroIndex >= RADIO_INTRO_LINES.length) {
+          stopRadioIntro(true);
+        } else {
+          radioIntroTimer = 3.5;
+          audio.playRadioStatic?.(0.28);
+          ui.showStorySubtitle(RADIO_INTRO_LINES[radioIntroIndex], 3400);
+        }
+      }
+    }
+  }
+
+  // Delayed stealth spawns when player pushes into interiors or grabs key progression
+  if (
+    delayedSpawnCount === 0 &&
+    (currentSector === 'B' || currentSector === 'C' || currentSector === 'D')
+  ) {
+    delayedSpawnCount = 1;
+    enemyManager.spawnDelayedReinforcement?.(playerGroup.position, camera);
+  } else if (delayedSpawnCount === 1 && (inventory.has('maint_card') || fusesInstalled)) {
+    delayedSpawnCount = 2;
+    enemyManager.spawnDelayedReinforcement?.(playerGroup.position, camera);
+  }
 
   // Rotate floating pickups subtly
   for (const p of pickups) {
