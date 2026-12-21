@@ -78,6 +78,16 @@ let difficulty = loadDifficulty();
 let difficultyPreset = DIFFICULTY_PRESETS[difficulty] || DIFFICULTY_PRESETS.normal;
 let hitstopTimer = 0;
 let shakeTimer = 0;
+let shakeDuration = 0.16;
+let shakeStrength = 0;
+
+function triggerShake(strength = 0.055, duration = 0.16) {
+  if (duration > shakeTimer || strength >= shakeStrength) {
+    shakeStrength = strength;
+    shakeDuration = duration;
+    shakeTimer = duration;
+  }
+}
 let lastObjectiveTarget = null;
 const qaMode = new URLSearchParams(window.location.search).get('qa') === '1';
 let godMode = false;
@@ -495,6 +505,10 @@ const enemyManager = createEnemyManager({
     }
     playerHP = Math.max(0, playerHP - remaining);
     damageFlashTimer = 0.35;
+    // Screen shake proportional to impact (lighter when armor absorbs part of it)
+    const absorbedRatio = dmg > 0 ? (dmg - remaining) / dmg : 0;
+    const shakeScale = 1 - absorbedRatio * 0.45;
+    triggerShake(Math.min(0.14, 0.045 + remaining * 0.004) * shakeScale, 0.22);
     audio.playPlayerDamage();
     if (playerHP <= 0) {
       gameOver = true;
@@ -689,6 +703,21 @@ function resetGame() {
   damageFlashTimer = 0;
   hitstopTimer = 0;
   shakeTimer = 0;
+  shakeStrength = 0;
+  shakeDuration = 0.16;
+  muzzleFlashTimer = 0;
+  muzzleFlashMesh.visible = false;
+  muzzleFlashMesh.scale.setScalar(1);
+  muzzleFlashLight.intensity = 0;
+  for (let i = tracers.length - 1; i >= 0; i--) {
+    scene.remove(tracers[i].line);
+    tracers[i].geo.dispose();
+  }
+  tracers.length = 0;
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    scene.remove(sparks[i].mesh);
+  }
+  sparks.length = 0;
   introActive = false;
   introStep = 0;
   introElapsed = 0;
@@ -852,6 +881,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === kb.reload) {
     if (gameOver || missionComplete) {
       resetGame();
+      requestPointerLockSafe();
       return;
     }
     if (!paused && started && !ui.isModalOpen()) startReload();
@@ -1083,19 +1113,19 @@ function meleeAttack(w) {
 
   const enemy = best ? enemyManager.getById(best.object.userData.enemyId) : null;
   const res = enemy
-    ? enemyManager.applyHit(enemy, 'body', playerGroup.position, w.dmgMult, { finisher: true, noHeadKill: true })
+    ? enemyManager.applyHit(enemy, 'body', playerGroup.position, w.dmgMult, { finisher: true, noHeadKill: true, knockback: 0.34, flinch: true })
     : null;
 
   if (res?.valid) {
     stats.hits += 1;
     bodyHits += 1;
     lastHitType = 'body';
-    ui.showHitmarker('body');
+    ui.showHitmarker(res.killed ? 'kill' : 'body');
     audio.playKnifeSlash(true);
     if (res.killed) {
       stats.kills += 1;
       hitstopTimer = 0.07;
-      shakeTimer = 0.16;
+      triggerShake(0.085, 0.18);
       audio.playHeadCrush();
       ui.showFeedback('FINALIZADO!', 'finish');
     } else {
@@ -1130,7 +1160,9 @@ function fireWeapon() {
   recoilPitch = Math.min(w.recoilMax, recoilPitch + w.recoil);
   muzzleFlashTimer = w.flash;
   muzzleFlashMesh.visible = true;
+  muzzleFlashMesh.scale.setScalar(weapon === 'shotgun' ? 1.65 : weapon === 'smg' ? 0.8 : 1.0);
   muzzleFlashLight.intensity = w.flashLight;
+  if (weapon === 'shotgun') triggerShake(0.055, 0.14);
 
   audio.playWeaponShot(weapon, isIndoors);
   enemyManager.alertByGunshot(playerGroup.position);
@@ -1168,7 +1200,10 @@ function fireWeapon() {
     if (firstHit?.object?.userData?.enemyId != null) {
       const enemy = enemyManager.getById(firstHit.object.userData.enemyId);
       const zone = firstHit.object.userData.hitZone || 'body';
-      const res = enemyManager.applyHit(enemy, zone, playerGroup.position, w.dmgMult);
+      const res = enemyManager.applyHit(enemy, zone, playerGroup.position, w.dmgMult, {
+        knockback: weapon === 'shotgun' ? 0.42 : 0.08,
+        flinch: weapon === 'shotgun',
+      });
       if (res.valid) {
         anyHit = true;
         stats.hits += 1;
@@ -1190,7 +1225,7 @@ function fireWeapon() {
 
   if (anyHit) {
     const zone = headHit ? 'head' : 'body';
-    ui.showHitmarker(zone);
+    ui.showHitmarker(headHit ? 'head' : kills > 0 ? 'kill' : 'body');
     audio.playHit(zone);
     if (headHit) ui.showFeedback(kills > 0 ? 'HEADSHOT! ELIMINADO' : 'HEADSHOT!', 'head');
     else ui.showFeedback(kills > 0 ? 'ELIMINADO!' : 'BODY HIT', 'body');
@@ -1861,10 +1896,10 @@ function animate(now) {
     camera.position.lerp(tmpCamDesired, Math.min(1, dt * 14));
   }
 
-  // Subtle micro screen shake (e.g. on Head Crush)
+  // Subtle micro screen shake (finisher, shotgun kick, player damage)
   if (shakeTimer > 0) {
     shakeTimer = Math.max(0, shakeTimer - dt);
-    const amp = 0.055 * (shakeTimer / 0.16);
+    const amp = shakeStrength * (shakeTimer / Math.max(0.01, shakeDuration));
     camera.position.x += (Math.random() - 0.5) * amp;
     camera.position.y += (Math.random() - 0.5) * amp;
   }

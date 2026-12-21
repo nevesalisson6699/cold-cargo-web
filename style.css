@@ -190,8 +190,14 @@ kbd {
   background: var(--hit-body);
 }
 
-#hitmarker.head .hm-line {
+#hitmarker.head .hm-line,
+#hitmarker.kill .hm-line {
   background: var(--hit-head);
+}
+
+#hitmarker.head,
+#hitmarker.kill {
+  transform: translate(-50%, -50%) scale(1.25);
 }
 
 .hm-tl { top: 2px; left: 5px; transform: rotate(-45deg); }

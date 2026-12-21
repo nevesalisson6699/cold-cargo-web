@@ -808,8 +808,9 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   function showHitmarker(zone) {
     elHitmarker.classList.remove('hidden');
     elHitmarker.classList.toggle('head', zone === 'head');
+    elHitmarker.classList.toggle('kill', zone === 'kill');
     if (hitmarkerTimeout) clearTimeout(hitmarkerTimeout);
-    hitmarkerTimeout = setTimeout(() => elHitmarker.classList.add('hidden'), 130);
+    hitmarkerTimeout = setTimeout(() => elHitmarker.classList.add('hidden'), zone === 'head' || zone === 'kill' ? 180 : 120);
   }
 
   function showFeedback(text, cls = 'body', durationMs = 900) {

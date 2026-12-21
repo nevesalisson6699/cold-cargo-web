@@ -508,7 +508,24 @@ export function createEnemyManager({
     if (!enemy || enemy.state === 'MORTO') return { valid: false, killed: false };
     enemy.flashZone = zone;
     enemy.flashTimer = 0.2;
+    enemy.flinchTimer = opts.flinch ? 0.18 : 0.1;
     enemy.damaged = true;
+
+    // Impact particle burst on hit
+    enemy.root.getWorldPosition(tmpHeadWorld);
+    tmpHeadWorld.y += enemy.type === 'parasite' ? 0.35 : zone === 'head' ? 1.65 : 1.05;
+    spawnBloodBurst(tmpHeadWorld, zone === 'head' ? 7 : opts.flinch ? 6 : 3);
+
+    // Light knockback for shotgun / knife feedback
+    if (opts.knockback && playerPos && enemy.state !== 'DERRUBADO') {
+      const dx = enemy.root.position.x - playerPos.x;
+      const dz = enemy.root.position.z - playerPos.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      enemy.root.position.x += (dx / dist) * opts.knockback;
+      enemy.root.position.z += (dz / dist) * opts.knockback;
+      const rad = enemy.type === 'parasite' ? PARASITE_RADIUS : ENEMY_RADIUS;
+      resolveHorizontalCollision(enemy.root.position, rad);
+    }
 
     if (enemy.type === 'parasite') {
       enemy.hp = Math.max(0, enemy.hp - PARASITE_BODY_DAMAGE * dmgMult);
@@ -769,6 +786,8 @@ export function createEnemyManager({
         e.leftLegPivot.rotation.x = swing;
         e.rightLegPivot.rotation.x = -swing;
         const lunge = e.attackAnimTimer > 0 ? Math.sin((e.attackAnimTimer / 0.28) * Math.PI) * 0.65 : 0;
+        const flinch = e.flinchTimer > 0 ? ((e.flinchTimer = Math.max(0, e.flinchTimer - dt)) / 0.18) * 0.24 : 0;
+        e.bodyPivot.rotation.x = -flinch;
         e.leftArmPivot.rotation.x = 1.28 + lunge;
         e.rightArmPivot.rotation.x = 1.22 + lunge;
       }
