@@ -607,11 +607,74 @@ export function createEnemyManager({
     return { valid: true, killed: false, zone };
   }
 
+  function moveWithWallSlide(pos, dx, dz, radius) {
+    const startX = pos.x;
+    const startZ = pos.z;
+    // Move and resolve X axis separately, then Z axis, so enemies slide smoothly on walls/doorframes
+    pos.x += dx;
+    resolveHorizontalCollision(pos, radius);
+    pos.z += dz;
+    resolveHorizontalCollision(pos, radius);
+    return Math.hypot(pos.x - startX, pos.z - startZ);
+  }
+
+  const probePos = new THREE.Vector3();
+  function isDirectionClear(pos, dirX, dirZ, probeDist, radius) {
+    probePos.set(pos.x + dirX * probeDist, 0, pos.z + dirZ * probeDist);
+    const tx = probePos.x;
+    const tz = probePos.z;
+    resolveHorizontalCollision(probePos, radius);
+    return Math.hypot(probePos.x - tx, probePos.z - tz) < 0.08;
+  }
+
+  function steerAroundObstacle(pos, dirX, dirZ, radius) {
+    const probeDist = radius + 0.6;
+    if (isDirectionClear(pos, dirX, dirZ, probeDist, radius)) {
+      return { x: dirX, z: dirZ };
+    }
+    const baseAngle = Math.atan2(dirX, dirZ);
+    for (const offset of [0.78, -0.78, 1.4, -1.4]) {
+      const a = baseAngle + offset;
+      const sx = Math.sin(a);
+      const sz = Math.cos(a);
+      if (isDirectionClear(pos, sx, sz, probeDist, radius)) {
+        return { x: sx, z: sz };
+      }
+    }
+    return { x: dirX, z: dirZ };
+  }
+
+  function computeStereoPan(enemyPos, playerPos, camera) {
+    if (!camera || !playerPos) return 0;
+    const rightX = Math.cos(camera.rotation.y || 0);
+    const rightZ = -Math.sin(camera.rotation.y || 0);
+    const dx = enemyPos.x - playerPos.x;
+    const dz = enemyPos.z - playerPos.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.01) return 0;
+    // Also read camera world right column when available (camera uses lookAt)
+    const me = camera.matrixWorld?.elements;
+    const rx = me ? me[0] : rightX;
+    const rz = me ? me[2] : rightZ;
+    return THREE.MathUtils.clamp((rx * dx + rz * dz) / len, -1, 1);
+  }
+
+  function pickWanderPoint(enemy, radius) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 2.0 + Math.random() * 4.5;
+    probePos.set(enemy.startX + Math.cos(angle) * dist, 0, enemy.startZ + Math.sin(angle) * dist);
+    resolveHorizontalCollision(probePos, radius + 0.25);
+    return { x: probePos.x, z: probePos.z };
+  }
+
   function alertByGunshot(playerPos) {
     for (const e of enemies) {
-      if (e.state === 'PATRULHA') {
+      if (e.state === 'PATRULHA' || e.state === 'INVESTIGANDO') {
         if (e.root.position.distanceTo(playerPos) <= ENEMY_HEAR_SHOT_DIST) {
-          e.state = 'PERSEGUINDO';
+          e.state = 'INVESTIGANDO';
+          e.investigateTarget = { x: playerPos.x, z: playerPos.z };
+          e.investigateTimer = 4.2;
+          e.stuckTimer = 0;
         }
       }
     }
@@ -721,9 +784,10 @@ export function createEnemyManager({
       if (e.attackAnimTimer > 0) e.attackAnimTimer -= dt;
 
       const isParasite = e.type === 'parasite';
+      const speedMult = (e.speedMult ??= 0.9 + Math.random() * 0.22);
       const detectDist = isParasite ? PARASITE_DETECT_DIST : MUTANT_DETECT_DIST;
-      const patrolSpd = isParasite ? PARASITE_PATROL_SPEED : MUTANT_PATROL_SPEED;
-      const chaseSpd = isParasite ? PARASITE_CHASE_SPEED : MUTANT_CHASE_SPEED;
+      const patrolSpd = (isParasite ? PARASITE_PATROL_SPEED : MUTANT_PATROL_SPEED) * speedMult;
+      const chaseSpd = (isParasite ? PARASITE_CHASE_SPEED : MUTANT_CHASE_SPEED) * speedMult;
       const atkRange = isParasite ? PARASITE_ATTACK_RANGE : MUTANT_ATTACK_RANGE;
       const minDist = isParasite ? PARASITE_MIN_DIST : MUTANT_MIN_DIST;
       const atkCd = isParasite ? PARASITE_ATTACK_COOLDOWN : MUTANT_ATTACK_COOLDOWN;
@@ -732,58 +796,140 @@ export function createEnemyManager({
         Math.round((isParasite ? PARASITE_ATTACK_DAMAGE : MUTANT_ATTACK_DAMAGE) * difficulty.dmgMult)
       );
       const radius = isParasite ? PARASITE_RADIUS : ENEMY_RADIUS;
+      const pan = computeStereoPan(pos, playerPos, camera);
 
-      if (e.state === 'PATRULHA') {
+      const moveSmart = (dirX, dirZ, speed) => {
+        if (e.detourTimer > 0) {
+          e.detourTimer -= dt;
+          dirX = e.detourX;
+          dirZ = e.detourZ;
+        } else {
+          const steered = steerAroundObstacle(pos, dirX, dirZ, radius);
+          dirX = steered.x;
+          dirZ = steered.z;
+        }
+        const moved = moveWithWallSlide(pos, dirX * speed * dt, dirZ * speed * dt, radius);
+        if (moved < speed * dt * 0.22) {
+          e.stuckTimer = (e.stuckTimer || 0) + dt;
+          if (e.stuckTimer >= 0.6) {
+            e.stuckTimer = 0;
+            const sign = Math.random() < 0.5 ? 1 : -1;
+            const detourAngle = Math.atan2(dirX, dirZ) + sign * (1.05 + Math.random() * 1.05);
+            e.detourX = Math.sin(detourAngle);
+            e.detourZ = Math.cos(detourAngle);
+            e.detourTimer = 0.85;
+            if (e.state === 'PATRULHA') {
+              e.wanderTarget = pickWanderPoint(e, radius);
+            }
+          }
+        } else {
+          e.stuckTimer = Math.max(0, (e.stuckTimer || 0) - dt * 0.5);
+        }
+        const targetYaw = Math.atan2(-dirX, -dirZ);
+        let yDiff = targetYaw - e.root.rotation.y;
+        while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+        while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+        e.root.rotation.y += yDiff * Math.min(1, dt * 6.5);
+        return moved;
+      };
+
+      // Gentle enemy-to-enemy separation so enemies don't stack in a single spot
+      for (let j = 0; j < enemies.length; j++) {
+        const other = enemies[j];
+        if (other === e) continue;
+        if (other.state === 'MORTO' || other.state === 'DERRUBADO') continue;
+        const sx = pos.x - other.root.position.x;
+        const sz = pos.z - other.root.position.z;
+        const sd = Math.hypot(sx, sz);
+        if (sd > 0.001 && sd < 1.05) {
+          const push = (1.05 - sd) * 1.8 * dt;
+          moveWithWallSlide(pos, (sx / sd) * push, (sz / sd) * push, radius);
+        }
+      }
+
+      if (e.state === 'PATRULHA' || e.state === 'INVESTIGANDO') {
         e.growlTimer = (e.growlTimer ?? 2 + Math.random() * 4) - dt;
         if (e.growlTimer <= 0) {
           e.growlTimer = 4 + Math.random() * 5;
-          onEnemySound?.('growl', e.type, dist);
+          onEnemySound?.('growl', e.type, dist, pan);
         }
         tmpForward.set(-Math.sin(e.root.rotation.y), 0, -Math.cos(e.root.rotation.y));
-        let detected = dist <= 4.2;
+        let detected = dist <= 4.5;
         if (!detected && dist <= detectDist && dist > 0.01) {
           const dot = tmpForward.dot(tmpToPlayer.clone().divideScalar(dist));
-          if (dot > 0.3) detected = true;
+          if (dot > 0.25) detected = true;
         }
         if (detected) {
           e.state = 'PERSEGUINDO';
+          e.investigateTarget = null;
+          e.pauseTimer = 0;
           if (!isParasite && !e.hissed) {
             e.hissed = true;
-            onEnemySound?.('alert', e.type, dist);
+            onEnemySound?.('alert', e.type, dist, pan);
           }
           if (isParasite && !e.hissed) {
             e.hissed = true;
             onParasiteAlert?.();
           }
+        } else if (e.state === 'INVESTIGANDO' && e.investigateTarget) {
+          const dx = e.investigateTarget.x - pos.x;
+          const dz = e.investigateTarget.z - pos.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 1.0) {
+            e.investigateTimer = (e.investigateTimer ?? 3.5) - dt;
+            e.root.rotation.y += Math.sin(timeSec * 1.8 + e.id) * 1.1 * dt;
+            if (e.investigateTimer <= 0) {
+              e.state = 'PATRULHA';
+              e.investigateTarget = null;
+              e.hissed = false;
+            }
+          } else {
+            moveSmart(dx / d, dz / d, patrolSpd * 1.15);
+            e.walkCycle += dt * (isParasite ? 14 : 5.4);
+            e.stepTimer = (e.stepTimer ?? 0.3) - dt;
+            if (e.stepTimer <= 0) {
+              e.stepTimer = isParasite ? 0.28 : 0.56;
+              onEnemySound?.('step', e.type, dist, pan);
+            }
+          }
+        } else if (e.pauseTimer > 0) {
+          // Random brief pause looking gently left/right
+          e.pauseTimer -= dt;
+          e.root.rotation.y += Math.sin(timeSec * 1.3 + e.id * 2.1) * 0.55 * dt;
         } else {
-          const wp = e.waypoints[e.waypointIndex];
+          const wp = e.wanderTarget || e.waypoints[e.waypointIndex];
           const dx = wp.x - pos.x;
           const dz = wp.z - pos.z;
           const d = Math.hypot(dx, dz);
-          if (d < 0.4) {
-            e.waypointIndex = (e.waypointIndex + 1) % e.waypoints.length;
+          if (d < 0.55) {
+            if (e.wanderTarget) {
+              e.wanderTarget = null;
+            } else {
+              e.waypointIndex = (e.waypointIndex + 1) % e.waypoints.length;
+              if (Math.random() < 0.45) e.wanderTarget = pickWanderPoint(e, radius);
+            }
+            e.pauseTimer = 1.0 + Math.random() * 2.0;
           } else {
-            const mx = dx / d;
-            const mz = dz / d;
-            pos.x += mx * patrolSpd * dt;
-            pos.z += mz * patrolSpd * dt;
-            resolveHorizontalCollision(pos, radius);
-            const targetYaw = Math.atan2(-mx, -mz);
-            let yDiff = targetYaw - e.root.rotation.y;
-            while (yDiff > Math.PI) yDiff -= Math.PI * 2;
-            while (yDiff < -Math.PI) yDiff += Math.PI * 2;
-            e.root.rotation.y += yDiff * Math.min(1, dt * 6);
+            moveSmart(dx / d, dz / d, patrolSpd);
             e.walkCycle += dt * (isParasite ? 12 : 4.5);
             e.stepTimer = (e.stepTimer ?? 0.3) - dt;
             if (e.stepTimer <= 0) {
               e.stepTimer = isParasite ? 0.32 : 0.68;
-              onEnemySound?.('step', e.type, dist);
+              onEnemySound?.('step', e.type, dist, pan);
             }
           }
         }
       }
 
       if (e.state === 'PERSEGUINDO' || e.state === 'ATACANDO') {
+        // Lose interest & investigate last known spot if player escapes far away
+        if (dist > detectDist * 2.1 && !e.damaged) {
+          e.state = 'INVESTIGANDO';
+          e.investigateTarget = { x: playerPos.x, z: playerPos.z };
+          e.investigateTimer = 3.5;
+          continue;
+        }
+
         // Keep enemy at least minDist away so it never sticks inside/under the player
         if (dist < minDist) {
           let awayX = dist > 0.001 ? -tmpToPlayer.x / dist : -Math.sin(e.root.rotation.y);
@@ -802,22 +948,31 @@ export function createEnemyManager({
           if (e.attackCooldown <= 0 && !gameOver) {
             e.attackCooldown = atkCd;
             e.attackAnimTimer = 0.28;
-            onEnemySound?.('attack', e.type, dist);
+            onEnemySound?.('attack', e.type, dist, pan);
             onPlayerDamage?.(atkDmg);
           }
         } else {
           e.state = 'PERSEGUINDO';
           if (dist > minDist) {
-            const mx = tmpToPlayer.x / dist;
-            const mz = tmpToPlayer.z / dist;
-            pos.x += mx * chaseSpd * dt;
-            pos.z += mz * chaseSpd * dt;
-            resolveHorizontalCollision(pos, radius);
+            let mx = tmpToPlayer.x / dist;
+            let mz = tmpToPlayer.z / dist;
+            // Subtle angled approach (strafe weave) so enemies don't move in robotic lines
+            if (dist > 3.2 && dist < 11.0) {
+              const weave = Math.sin(timeSec * (isParasite ? 3.4 : 1.7) + e.id * 1.9) * (isParasite ? 0.32 : 0.2);
+              const px = -mz;
+              const pz = mx;
+              mx += px * weave;
+              mz += pz * weave;
+              const ml = Math.hypot(mx, mz) || 1;
+              mx /= ml;
+              mz /= ml;
+            }
+            moveSmart(mx, mz, chaseSpd);
             e.walkCycle += dt * (isParasite ? 18 : 8.2);
             e.stepTimer = (e.stepTimer ?? 0.25) - dt;
             if (e.stepTimer <= 0) {
               e.stepTimer = isParasite ? 0.24 : 0.42;
-              onEnemySound?.('step', e.type, dist);
+              onEnemySound?.('step', e.type, dist, pan);
             }
           }
         }

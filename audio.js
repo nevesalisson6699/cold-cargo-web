@@ -158,6 +158,26 @@ export class AudioEngine {
       if (this.generatorGain) {
         this.generatorGain.gain.setTargetAtTime(isIndoors ? 0.065 : 0.015, now, 0.35);
       }
+      // Subtle industrial ship hull drone when indoors (even before generator turns on)
+      if (!this.hullDrone) {
+        const osc = this.ctx.createOscillator();
+        const lp = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(42, now);
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(110, now);
+        g.gain.setValueAtTime(0.0, now);
+        osc.connect(lp);
+        lp.connect(g);
+        g.connect(this.ambientGain);
+        osc.start();
+        this.hullDrone = osc;
+        this.hullDroneGain = g;
+      }
+      if (this.hullDroneGain) {
+        this.hullDroneGain.gain.setTargetAtTime(isIndoors ? 0.045 : 0.008, now, 0.35);
+      }
     } catch {
       // Ignore
     }
@@ -209,8 +229,8 @@ export class AudioEngine {
     }
   }
 
-  // Distance-attenuated enemy footstep for proximity awareness
-  playEnemyStep(enemyType = 'mutant', dist = 10) {
+  // Distance-attenuated & stereo-panned enemy footstep for proximity awareness
+  playEnemyStep(enemyType = 'mutant', dist = 10, pan = 0) {
     try {
       if (!this.ctx || this.ctx.state !== 'running' || dist > 18) return;
       if (!this._ready('estep', enemyType === 'parasite' ? 280 : 420)) return;
@@ -222,6 +242,7 @@ export class AudioEngine {
         dur: enemyType === 'parasite' ? 0.045 : 0.09,
         gain: vol,
         type: enemyType === 'parasite' ? 'triangle' : 'sine',
+        bus: this._panBus(pan),
       });
     } catch {
       // Ignore
@@ -392,17 +413,22 @@ export class AudioEngine {
     try {
       if (!this.ensure()) return;
       const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(finished ? 520 : 320, now);
-      osc.frequency.exponentialRampToValueAtTime(finished ? 780 : 180, now + 0.045);
-      g.gain.setValueAtTime(0.06, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-      osc.connect(g);
-      g.connect(this.sfxGain);
-      osc.start(now);
-      osc.stop(now + 0.055);
+      const seq = finished
+        ? [[0, 480, 740, 0.04], [0.06, 620, 880, 0.045]]
+        : [[0, 320, 170, 0.045], [0.36, 260, 420, 0.04], [0.68, 500, 780, 0.05]];
+      for (const [offset, f0, f1, dur] of seq) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(f0, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(f1, now + offset + dur);
+        g.gain.setValueAtTime(0.052, now + offset);
+        g.gain.exponentialRampToValueAtTime(0.001, now + offset + dur + 0.01);
+        osc.connect(g);
+        g.connect(this.sfxGain);
+        osc.start(now + offset);
+        osc.stop(now + offset + dur + 0.015);
+      }
     } catch {
       // Ignore
     }
@@ -562,27 +588,43 @@ export class AudioEngine {
     return Math.max(0.12, Math.min(1, 1.15 - dist / 22));
   }
 
-  // Eco curto para ambientes fechados (delay com feedback)
-  _echoBus(indoors) {
-    if (!indoors) return this.sfxGain;
-    if (!this._echo) {
-      const input = this.ctx.createGain();
-      const delay = this.ctx.createDelay(0.5);
-      const fb = this.ctx.createGain();
-      const lp = this.ctx.createBiquadFilter();
-      delay.delayTime.value = 0.085;
-      fb.gain.value = 0.32;
-      lp.type = 'lowpass';
-      lp.frequency.value = 2600;
-      input.connect(this.sfxGain);
-      input.connect(delay);
-      delay.connect(lp);
-      lp.connect(fb);
-      fb.connect(delay);
-      lp.connect(this.sfxGain);
-      this._echo = input;
+  // Procedural ConvolverNode reverb bus for realistic metallic ship acoustics
+  _initReverb(durationSec, decay) {
+    const len = Math.max(64, Math.floor(this.ctx.sampleRate * durationSec));
+    const ir = this.ctx.createBuffer(2, len, this.ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = ir.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+      }
     }
-    return this._echo;
+    const conv = this.ctx.createConvolver();
+    conv.buffer = ir;
+    const input = this.ctx.createGain();
+    const wet = this.ctx.createGain();
+    wet.gain.value = durationSec > 0.4 ? 0.34 : 0.14;
+    input.connect(this.sfxGain);
+    input.connect(conv);
+    conv.connect(wet);
+    wet.connect(this.sfxGain);
+    return input;
+  }
+
+  _echoBus(indoors) {
+    if (indoors) {
+      if (!this._indoorBus) this._indoorBus = this._initReverb(0.55, 2.8);
+      return this._indoorBus;
+    }
+    if (!this._outdoorBus) this._outdoorBus = this._initReverb(0.24, 3.6);
+    return this._outdoorBus;
+  }
+
+  _panBus(pan = 0) {
+    if (!pan || !this.ctx.createStereoPanner) return this.sfxGain;
+    const panner = this.ctx.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, pan));
+    panner.connect(this.sfxGain);
+    return panner;
   }
 
   _noiseBurst({ dur, freq, q = 0.8, gain, type = 'bandpass', bus }) {
@@ -625,22 +667,49 @@ export class AudioEngine {
     try {
       if (!this.ensure()) return;
       const bus = this._echoBus(isIndoors);
-      const tone = isIndoors ? 1.15 : 0.9; // dentro: mais brilho/reverb; fora: mais abafado
+      const tone = isIndoors ? 1.12 : 0.92;
+      const jitter = 0.94 + Math.random() * 0.12;
       if (weapon === 'knife') {
         this.playKnifeSlash(false);
       } else if (weapon === 'shotgun') {
-        // disparo grave e largo
-        this._noiseBurst({ dur: 0.3, freq: 650 * tone, q: 0.5, gain: 0.55, bus });
-        this._noiseBurst({ dur: 0.12, freq: 1800 * tone, q: 0.7, gain: 0.3, bus });
-        this._thump({ f0: 130, f1: 28, dur: 0.32, gain: 0.55, type: 'sine', bus });
+        // Layered shotgun: sub-bass punch + wide blast + tail + pump-action rack
+        this._noiseBurst({ dur: 0.34, freq: 620 * tone, q: 0.45, gain: 0.56, bus });
+        this._noiseBurst({ dur: 0.13, freq: 1850 * tone, q: 0.7, gain: 0.32, bus });
+        this._thump({ f0: 128, f1: 26, dur: 0.34, gain: 0.58, type: 'sine', bus });
+        const now = this.ctx.currentTime;
+        for (const [offset, f0, f1] of [[0.34, 420, 260], [0.46, 340, 560]]) {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(f0, now + offset);
+          osc.frequency.exponentialRampToValueAtTime(f1, now + offset + 0.055);
+          g.gain.setValueAtTime(0.06, now + offset);
+          g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.065);
+          osc.connect(g);
+          g.connect(this.sfxGain);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.07);
+        }
       } else if (weapon === 'smg') {
-        // rajada curta, seca e rápida
-        this._noiseBurst({ dur: 0.055, freq: 1500 * tone, q: 0.9, gain: 0.2, bus });
-        this._thump({ f0: 175, f1: 70, dur: 0.05, gain: 0.16, bus });
+        // Rapid burst with subtle random pitch & volume variation
+        this._noiseBurst({ dur: 0.052, freq: 1520 * tone * jitter, q: 0.95, gain: 0.18 + Math.random() * 0.04, bus });
+        this._thump({ f0: 180 * jitter, f1: 68, dur: 0.048, gain: 0.15 + Math.random() * 0.03, bus });
       } else {
-        // pistola: estalo seco
-        this._noiseBurst({ dur: 0.08, freq: 1900 * tone, q: 1.1, gain: 0.3, bus });
-        this._thump({ f0: 230, f1: 60, dur: 0.07, gain: 0.22, bus });
+        // Pistol: crisp transient + short low body + subtle slide click
+        this._noiseBurst({ dur: 0.085, freq: 1950 * tone * jitter, q: 1.15, gain: 0.31, bus });
+        this._thump({ f0: 235 * jitter, f1: 58, dur: 0.075, gain: 0.23, bus });
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(980, now + 0.065);
+        osc.frequency.exponentialRampToValueAtTime(520, now + 0.09);
+        g.gain.setValueAtTime(0.028, now + 0.065);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+        osc.connect(g);
+        g.connect(this.sfxGain);
+        osc.start(now + 0.065);
+        osc.stop(now + 0.1);
       }
     } catch {
       // Ignore
@@ -682,11 +751,12 @@ export class AudioEngine {
     }
   }
 
-  // Monstros: kind = 'growl' | 'alert' | 'attack'; enemyType = 'mutant' | 'parasite'
-  playEnemySound(kind, enemyType = 'mutant', dist = 8) {
+  // Monstros: kind = 'growl' | 'alert' | 'attack' | 'step'; stereo-panned & distance attenuated
+  playEnemySound(kind, enemyType = 'mutant', dist = 8, pan = 0) {
     try {
       if (!this.ctx || this.ctx.state !== 'running') return;
       const vol = this._distGain(dist);
+      const bus = this._panBus(pan);
       const now = this.ctx.currentTime;
       if (kind === 'growl') {
         if (!this._ready('growl', 3500) || dist > 20) return;
@@ -710,7 +780,7 @@ export class AudioEngine {
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
         osc.connect(lp);
         lp.connect(g);
-        g.connect(this.sfxGain);
+        g.connect(bus);
         osc.start(now);
         lfo.start(now);
         osc.stop(now + 1);
@@ -733,17 +803,17 @@ export class AudioEngine {
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
         osc.connect(bp);
         bp.connect(g);
-        g.connect(this.sfxGain);
+        g.connect(bus);
         osc.start(now);
         osc.stop(now + 0.8);
-        this._noiseBurst({ dur: 0.3, freq: 1200, q: 0.6, gain: 0.08 * vol });
+        this._noiseBurst({ dur: 0.3, freq: 1200, q: 0.6, gain: 0.08 * vol, bus });
       } else if (kind === 'step') {
-        this.playEnemyStep(enemyType, dist);
+        this.playEnemyStep(enemyType, dist, pan);
       } else if (kind === 'attack') {
         if (!this._ready('eattack', 350)) return;
         // impacto pesado
-        this._thump({ f0: 120, f1: 38, dur: 0.22, gain: 0.34 * vol, type: 'sawtooth' });
-        this._noiseBurst({ dur: 0.14, freq: 520, q: 0.7, gain: 0.22 * vol });
+        this._thump({ f0: 120, f1: 38, dur: 0.22, gain: 0.34 * vol, type: 'sawtooth', bus });
+        this._noiseBurst({ dur: 0.14, freq: 520, q: 0.7, gain: 0.22 * vol, bus });
         if (enemyType === 'parasite') this.playParasiteScreech();
       }
     } catch {

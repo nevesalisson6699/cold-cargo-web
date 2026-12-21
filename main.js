@@ -594,7 +594,7 @@ const enemyManager = createEnemyManager({
     }
   },
   onParasiteAlert: () => audio.playParasiteScreech(),
-  onEnemySound: (kind, type, dist) => audio.playEnemySound(kind, type, dist),
+  onEnemySound: (kind, type, dist, pan) => audio.playEnemySound(kind, type, dist, pan),
 });
 enemyManager.setDifficulty(difficultyPreset);
 
