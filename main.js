@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AudioEngine } from './audio.js';
 import { SECTORS, getSectorAt, isIndoorsAt, createShipMap } from './map.js';
+import { createCharacterTexturePack } from './textures.js';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
@@ -179,34 +180,91 @@ function addPlayerMesh(parent, geo, mat, x, y, z) {
   return m;
 }
 
-const jacketMat = new THREE.MeshStandardMaterial({ color: 0x2f4354, roughness: 0.72 });
-const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e252d, roughness: 0.85 });
+const charTex = createCharacterTexturePack(THREE);
+const jacketMat = new THREE.MeshStandardMaterial({
+  color: 0x3b5369,
+  map: charTex.fabric.map,
+  bumpMap: charTex.fabric.bumpMap,
+  bumpScale: 0.025,
+  roughnessMap: charTex.fabric.roughnessMap,
+  roughness: 0.9,
+  metalness: 0.05,
+});
+const pantsMat = new THREE.MeshStandardMaterial({
+  color: 0x26303b,
+  map: charTex.fabric.map,
+  bumpMap: charTex.fabric.bumpMap,
+  bumpScale: 0.02,
+  roughnessMap: charTex.fabric.roughnessMap,
+  roughness: 0.92,
+  metalness: 0.04,
+});
+const playerArmorMat = new THREE.MeshStandardMaterial({
+  color: 0x8ea0b2,
+  map: charTex.kevlarArmor.map,
+  bumpMap: charTex.kevlarArmor.bumpMap,
+  bumpScale: 0.03,
+  roughnessMap: charTex.kevlarArmor.roughnessMap,
+  roughness: 0.62,
+  metalness: 0.45,
+});
+const helmetMat = new THREE.MeshStandardMaterial({
+  color: 0x3b4856,
+  map: charTex.helmet.map,
+  bumpMap: charTex.helmet.bumpMap,
+  bumpScale: 0.025,
+  roughnessMap: charTex.helmet.roughnessMap,
+  roughness: 0.52,
+  metalness: 0.35,
+});
+const visorMat = new THREE.MeshStandardMaterial({
+  color: 0x0c1622,
+  roughness: 0.14,
+  metalness: 0.85,
+  emissive: 0x0a2538,
+  emissiveIntensity: 0.35,
+});
+const bootMat = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  map: charTex.boots.map,
+  bumpMap: charTex.boots.bumpMap,
+  bumpScale: 0.025,
+  roughnessMap: charTex.boots.roughnessMap,
+  roughness: 0.78,
+  metalness: 0.18,
+});
 const skinMat = new THREE.MeshStandardMaterial({ color: 0xd0a98d, roughness: 0.7 });
 const gunMat = new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.35, metalness: 0.75 });
 
 addPlayerMesh(playerGroup, new THREE.BoxGeometry(0.54, 0.74, 0.32), jacketMat, 0, 1.15, 0);
+addPlayerMesh(playerGroup, new THREE.BoxGeometry(0.48, 0.44, 0.36), playerArmorMat, 0, 1.24, 0);
 addPlayerMesh(playerGroup, new THREE.BoxGeometry(0.32, 0.34, 0.32), skinMat, 0, 1.72, 0);
-addPlayerMesh(playerGroup, new THREE.BoxGeometry(0.35, 0.14, 0.36), pantsMat, 0, 1.88, -0.02);
+addPlayerMesh(playerGroup, new THREE.BoxGeometry(0.35, 0.14, 0.36), helmetMat, 0, 1.88, -0.02);
+addPlayerMesh(playerGroup, new THREE.BoxGeometry(0.28, 0.09, 0.05), visorMat, 0, 1.76, -0.17);
 
 const leftLegPivot = new THREE.Group();
 leftLegPivot.position.set(-0.15, 0.78, 0);
 playerGroup.add(leftLegPivot);
 addPlayerMesh(leftLegPivot, new THREE.BoxGeometry(0.19, 0.78, 0.2), pantsMat, 0, -0.39, 0);
+addPlayerMesh(leftLegPivot, new THREE.BoxGeometry(0.2, 0.16, 0.24), bootMat, 0, -0.7, -0.02);
 
 const rightLegPivot = new THREE.Group();
 rightLegPivot.position.set(0.15, 0.78, 0);
 playerGroup.add(rightLegPivot);
 addPlayerMesh(rightLegPivot, new THREE.BoxGeometry(0.19, 0.78, 0.2), pantsMat, 0, -0.39, 0);
+addPlayerMesh(rightLegPivot, new THREE.BoxGeometry(0.2, 0.16, 0.24), bootMat, 0, -0.7, -0.02);
 
 const leftArmPivot = new THREE.Group();
 leftArmPivot.position.set(-0.37, 1.44, 0);
 playerGroup.add(leftArmPivot);
 addPlayerMesh(leftArmPivot, new THREE.BoxGeometry(0.16, 0.62, 0.16), jacketMat, 0, -0.26, 0);
+addPlayerMesh(leftArmPivot, new THREE.BoxGeometry(0.15, 0.12, 0.16), bootMat, 0, -0.54, 0);
 
 const rightArmPivot = new THREE.Group();
 rightArmPivot.position.set(0.37, 1.44, 0);
 playerGroup.add(rightArmPivot);
 addPlayerMesh(rightArmPivot, new THREE.BoxGeometry(0.16, 0.62, 0.16), jacketMat, 0, -0.26, 0);
+addPlayerMesh(rightArmPivot, new THREE.BoxGeometry(0.15, 0.12, 0.16), bootMat, 0, -0.54, 0);
 
 // Weapon aligned so that when rightArmPivot rotates +PI/2 forward, gun barrel points straight along -Z
 const weaponGroup = new THREE.Group();

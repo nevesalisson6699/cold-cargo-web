@@ -346,3 +346,299 @@ export function createTexturePack(THREE) {
     cloneRepeat,
   };
 }
+
+// Cached procedural textures exclusively for character models (player & enemies)
+let cachedCharPack = null;
+export function createCharacterTexturePack(THREE) {
+  if (cachedCharPack) return cachedCharPack;
+
+  function makeCanvas(size = 256) {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    return { canvas, ctx: canvas.getContext('2d') };
+  }
+
+  function finalize(canvas, { repeatX = 1, repeatY = 1, srgb = false } = {}) {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    tex.anisotropy = 4;
+    if (srgb && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  function hash(n) {
+    const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  }
+
+  // 1. Tactical uniform fabric (weave, seams, pockets, folds, hem grime)
+  function buildFabric() {
+    const S = 256;
+    const col = makeCanvas(S);
+    const bmp = makeCanvas(S);
+    const rgh = makeCanvas(S);
+
+    col.ctx.fillStyle = '#c8ced4';
+    col.ctx.fillRect(0, 0, S, S);
+    bmp.ctx.fillStyle = '#808080';
+    bmp.ctx.fillRect(0, 0, S, S);
+    rgh.ctx.fillStyle = '#dcdcdc'; // matte fabric base
+    rgh.ctx.fillRect(0, 0, S, S);
+
+    // Fine ripstop weave
+    for (let y = 0; y < S; y += 4) {
+      col.ctx.fillStyle = y % 16 === 0 ? 'rgba(0,0,0,0.09)' : 'rgba(255,255,255,0.04)';
+      col.ctx.fillRect(0, y, S, 1);
+      bmp.ctx.fillStyle = y % 16 === 0 ? '#9c9c9c' : '#747474';
+      bmp.ctx.fillRect(0, y, S, 1);
+    }
+    for (let x = 0; x < S; x += 4) {
+      col.ctx.fillStyle = x % 16 === 0 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.03)';
+      col.ctx.fillRect(x, 0, 1, S);
+      bmp.ctx.fillStyle = x % 16 === 0 ? '#989898' : '#767676';
+      bmp.ctx.fillRect(x, 0, 1, S);
+    }
+
+    // Soft cloth folds
+    for (let i = 0; i < 6; i++) {
+      const y = 26 + i * 38;
+      const g = bmp.ctx.createLinearGradient(0, y - 12, 0, y + 12);
+      g.addColorStop(0, 'rgba(128,128,128,0)');
+      g.addColorStop(0.5, 'rgba(40,40,40,0.28)');
+      g.addColorStop(1, 'rgba(128,128,128,0)');
+      bmp.ctx.fillStyle = g;
+      bmp.ctx.fillRect(0, y - 12, S, 24);
+    }
+
+    // Seams & tactical pocket flaps
+    col.ctx.strokeStyle = 'rgba(20, 24, 28, 0.45)';
+    col.ctx.lineWidth = 3;
+    col.ctx.strokeRect(18, 18, S - 36, S - 36);
+    for (const px of [34, 152]) {
+      col.ctx.fillStyle = 'rgba(0,0,0,0.12)';
+      col.ctx.fillRect(px, 118, 70, 56);
+      col.ctx.strokeStyle = 'rgba(20,24,28,0.5)';
+      col.ctx.lineWidth = 2;
+      col.ctx.strokeRect(px, 118, 70, 56);
+      col.ctx.fillRect(px, 134, 70, 2);
+      bmp.ctx.strokeStyle = '#d4d4d4';
+      bmp.ctx.strokeRect(px, 118, 70, 56);
+    }
+
+    // Oil/grime near lower hem
+    const grime = col.ctx.createLinearGradient(0, S * 0.68, 0, S);
+    grime.addColorStop(0, 'rgba(30, 28, 22, 0)');
+    grime.addColorStop(1, 'rgba(22, 20, 16, 0.36)');
+    col.ctx.fillStyle = grime;
+    col.ctx.fillRect(0, S * 0.68, S, S * 0.32);
+    for (let i = 0; i < 32; i++) {
+      const gx = hash(i * 3.7) * S;
+      const gy = S * 0.65 + hash(i * 7.3) * S * 0.35;
+      const gr = 4 + hash(i * 11.1) * 12;
+      col.ctx.fillStyle = 'rgba(24, 20, 16, 0.22)';
+      col.ctx.beginPath();
+      col.ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+      col.ctx.fill();
+      rgh.ctx.fillStyle = 'rgba(130, 130, 130, 0.25)';
+      rgh.ctx.beginPath();
+      rgh.ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+      rgh.ctx.fill();
+    }
+
+    return {
+      map: finalize(col.canvas, { srgb: true }),
+      bumpMap: finalize(bmp.canvas),
+      roughnessMap: finalize(rgh.canvas),
+    };
+  }
+
+  // 2. Kevlar / brushed metal armor plates, nylon straps & rivets
+  function buildKevlarArmor() {
+    const S = 256;
+    const col = makeCanvas(S);
+    const bmp = makeCanvas(S);
+    const rgh = makeCanvas(S);
+
+    col.ctx.fillStyle = '#38434f';
+    col.ctx.fillRect(0, 0, S, S);
+    bmp.ctx.fillStyle = '#808080';
+    bmp.ctx.fillRect(0, 0, S, S);
+    rgh.ctx.fillStyle = '#9a9a9a';
+    rgh.ctx.fillRect(0, 0, S, S);
+
+    // Diagonal kevlar micro-weave
+    for (let y = 0; y < S; y += 8) {
+      for (let x = 0; x < S; x += 8) {
+        const alt = ((x + y) / 8) % 2 === 0;
+        col.ctx.fillStyle = alt ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)';
+        col.ctx.fillRect(x, y, 6, 4);
+        bmp.ctx.fillStyle = alt ? '#a8a8a8' : '#5c5c5c';
+        bmp.ctx.fillRect(x, y, 6, 4);
+      }
+    }
+
+    // Horizontal nylon webbing straps
+    for (const sy of [64, 168]) {
+      col.ctx.fillStyle = '#1f252c';
+      col.ctx.fillRect(0, sy, S, 22);
+      rgh.ctx.fillStyle = '#e0e0e0';
+      rgh.ctx.fillRect(0, sy, S, 22);
+      bmp.ctx.fillStyle = '#c0c0c0';
+      bmp.ctx.fillRect(0, sy, S, 22);
+    }
+
+    // Metallic edge wear & corner rivets
+    col.ctx.strokeStyle = 'rgba(180, 198, 214, 0.36)';
+    col.ctx.lineWidth = 6;
+    col.ctx.strokeRect(3, 3, S - 6, S - 6);
+    rgh.ctx.strokeStyle = '#505050';
+    rgh.ctx.lineWidth = 8;
+    rgh.ctx.strokeRect(4, 4, S - 8, S - 8);
+    for (const [rx, ry] of [[20, 20], [236, 20], [20, 236], [236, 236], [128, 20], [128, 236]]) {
+      col.ctx.fillStyle = '#9aa8b8';
+      col.ctx.beginPath();
+      col.ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+      col.ctx.fill();
+      bmp.ctx.fillStyle = '#f0f0f0';
+      bmp.ctx.beginPath();
+      bmp.ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+      bmp.ctx.fill();
+      rgh.ctx.fillStyle = '#383838';
+      rgh.ctx.beginPath();
+      rgh.ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+      rgh.ctx.fill();
+    }
+
+    return {
+      map: finalize(col.canvas, { srgb: true }),
+      bumpMap: finalize(bmp.canvas),
+      roughnessMap: finalize(rgh.canvas),
+    };
+  }
+
+  // 3. Helmet / head casing (scratches, ID stripe, side vents)
+  function buildHelmet() {
+    const S = 256;
+    const col = makeCanvas(S);
+    const bmp = makeCanvas(S);
+    const rgh = makeCanvas(S);
+
+    col.ctx.fillStyle = '#b8c0c8';
+    col.ctx.fillRect(0, 0, S, S);
+    bmp.ctx.fillStyle = '#808080';
+    bmp.ctx.fillRect(0, 0, S, S);
+    rgh.ctx.fillStyle = '#888888';
+    rgh.ctx.fillRect(0, 0, S, S);
+
+    // Subtle ID stripe across top/center
+    col.ctx.fillStyle = 'rgba(42, 52, 64, 0.35)';
+    col.ctx.fillRect(0, 108, S, 24);
+    // Scratches
+    for (let i = 0; i < 42; i++) {
+      const x1 = hash(i * 2.9) * S;
+      const y1 = hash(i * 5.3) * S;
+      const len = 8 + hash(i * 9.7) * 28;
+      const ang = hash(i * 1.7) * Math.PI;
+      col.ctx.strokeStyle = 'rgba(235, 242, 248, 0.28)';
+      col.ctx.lineWidth = 1.2;
+      col.ctx.beginPath();
+      col.ctx.moveTo(x1, y1);
+      col.ctx.lineTo(x1 + Math.cos(ang) * len, y1 + Math.sin(ang) * len);
+      col.ctx.stroke();
+      bmp.ctx.strokeStyle = '#383838';
+      bmp.ctx.beginPath();
+      bmp.ctx.moveTo(x1, y1);
+      bmp.ctx.lineTo(x1 + Math.cos(ang) * len, y1 + Math.sin(ang) * len);
+      bmp.ctx.stroke();
+    }
+    // Vent notches
+    for (let i = 0; i < 4; i++) {
+      col.ctx.fillStyle = 'rgba(18, 22, 26, 0.55)';
+      col.ctx.fillRect(28 + i * 16, 152, 8, 24);
+      bmp.ctx.fillStyle = '#202020';
+      bmp.ctx.fillRect(28 + i * 16, 152, 8, 24);
+    }
+
+    return {
+      map: finalize(col.canvas, { srgb: true }),
+      bumpMap: finalize(bmp.canvas),
+      roughnessMap: finalize(rgh.canvas),
+    };
+  }
+
+  // 4. Boots & gloves (dark leather/rubber, tread ridges, faint dust/damp sheen)
+  function buildBoots() {
+    const S = 128;
+    const col = makeCanvas(S);
+    const bmp = makeCanvas(S);
+    const rgh = makeCanvas(S);
+
+    col.ctx.fillStyle = '#202328';
+    col.ctx.fillRect(0, 0, S, S);
+    bmp.ctx.fillStyle = '#808080';
+    bmp.ctx.fillRect(0, 0, S, S);
+    rgh.ctx.fillStyle = '#b4b4b4';
+    rgh.ctx.fillRect(0, 0, S, S);
+
+    // Sole tread ridges
+    for (let y = 0; y < S; y += 12) {
+      col.ctx.fillStyle = y > S * 0.6 ? '#2b2824' : '#181a1e';
+      col.ctx.fillRect(0, y, S, 5);
+      bmp.ctx.fillStyle = '#c8c8c8';
+      bmp.ctx.fillRect(0, y, S, 5);
+    }
+    // Damp specular patches
+    for (let i = 0; i < 8; i++) {
+      const x = hash(i * 4.1) * S;
+      const y = hash(i * 6.7) * S;
+      rgh.ctx.fillStyle = 'rgba(70,70,70,0.4)';
+      rgh.ctx.beginPath();
+      rgh.ctx.arc(x, y, 10 + hash(i) * 14, 0, Math.PI * 2);
+      rgh.ctx.fill();
+    }
+
+    return {
+      map: finalize(col.canvas, { srgb: true }),
+      bumpMap: finalize(bmp.canvas),
+      roughnessMap: finalize(rgh.canvas),
+    };
+  }
+
+  // 5. Organic chitin texture for parasite carapace
+  function buildParasiteShell() {
+    const S = 128;
+    const col = makeCanvas(S);
+    const bmp = makeCanvas(S);
+    col.ctx.fillStyle = '#334238';
+    col.ctx.fillRect(0, 0, S, S);
+    bmp.ctx.fillStyle = '#808080';
+    bmp.ctx.fillRect(0, 0, S, S);
+    for (let y = 0; y < S; y += 18) {
+      col.ctx.fillStyle = 'rgba(10,16,12,0.45)';
+      col.ctx.fillRect(0, y, S, 4);
+      bmp.ctx.fillStyle = '#303030';
+      bmp.ctx.fillRect(0, y, S, 4);
+      col.ctx.fillStyle = 'rgba(110,145,115,0.22)';
+      col.ctx.fillRect(0, y + 6, S, 5);
+      bmp.ctx.fillStyle = '#d4d4d4';
+      bmp.ctx.fillRect(0, y + 6, S, 5);
+    }
+    return {
+      map: finalize(col.canvas, { srgb: true }),
+      bumpMap: finalize(bmp.canvas),
+    };
+  }
+
+  cachedCharPack = {
+    fabric: buildFabric(),
+    kevlarArmor: buildKevlarArmor(),
+    helmet: buildHelmet(),
+    boots: buildBoots(),
+    parasiteShell: buildParasiteShell(),
+  };
+  return cachedCharPack;
+}

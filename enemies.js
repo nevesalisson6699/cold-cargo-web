@@ -1,4 +1,5 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired)
+import { createCharacterTexturePack } from './textures.js';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -69,9 +70,41 @@ export function createEnemyManager({
   const FLASH_HEAD_COLOR = new THREE.Color(0xff1e1e);
   const PARASITE_BASE_COLOR = new THREE.Color(0x1f2822);
 
-  const mutantPantsMat = new THREE.MeshStandardMaterial({ color: 0x202428, roughness: 0.9 });
-  const crateArmorMat = new THREE.MeshStandardMaterial({ color: 0x262f38, roughness: 0.58, metalness: 0.45 });
-  const mutantEyeMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
+  const charTex = createCharacterTexturePack(THREE);
+  const mutantPantsMat = new THREE.MeshStandardMaterial({
+    color: 0x2c323a,
+    map: charTex.fabric.map,
+    bumpMap: charTex.fabric.bumpMap,
+    bumpScale: 0.025,
+    roughnessMap: charTex.fabric.roughnessMap,
+    roughness: 0.92,
+    metalness: 0.05,
+  });
+  const crateArmorMat = new THREE.MeshStandardMaterial({
+    color: 0x7c8a96,
+    map: charTex.kevlarArmor.map,
+    bumpMap: charTex.kevlarArmor.bumpMap,
+    bumpScale: 0.035,
+    roughnessMap: charTex.kevlarArmor.roughnessMap,
+    roughness: 0.58,
+    metalness: 0.48,
+  });
+  const mutantBootMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: charTex.boots.map,
+    bumpMap: charTex.boots.bumpMap,
+    bumpScale: 0.028,
+    roughnessMap: charTex.boots.roughnessMap,
+    roughness: 0.78,
+    metalness: 0.18,
+  });
+  const mutantEyeMat = new THREE.MeshStandardMaterial({
+    color: 0x18120c,
+    roughness: 0.12,
+    metalness: 0.85,
+    emissive: 0xff8c2a,
+    emissiveIntensity: 0.75,
+  });
   const lootCrateMat = new THREE.MeshStandardMaterial({
     color: 0x56b847,
     roughness: 0.55,
@@ -142,16 +175,25 @@ export function createEnemyManager({
     const bodyPivot = new THREE.Group();
     root.add(bodyPivot);
 
+    const tint = 0.88 + (id % 5) * 0.06;
     const bodyMat = new THREE.MeshStandardMaterial({
-      color: BASE_BODY_COLOR.clone(),
-      roughness: 0.72,
+      color: BASE_BODY_COLOR.clone().multiplyScalar(tint),
+      map: charTex.fabric.map,
+      bumpMap: charTex.fabric.bumpMap,
+      bumpScale: 0.03,
+      roughnessMap: charTex.fabric.roughnessMap,
+      roughness: 0.88,
       metalness: 0.08,
       emissive: 0x000000,
     });
     const headMat = new THREE.MeshStandardMaterial({
-      color: BASE_HEAD_COLOR.clone(),
-      roughness: 0.62,
-      metalness: 0.08,
+      color: BASE_HEAD_COLOR.clone().multiplyScalar(0.92 + (id % 4) * 0.05),
+      map: charTex.helmet.map,
+      bumpMap: charTex.helmet.bumpMap,
+      bumpScale: 0.025,
+      roughnessMap: charTex.helmet.roughnessMap,
+      roughness: 0.56,
+      metalness: 0.25,
       emissive: 0x000000,
     });
 
@@ -162,7 +204,7 @@ export function createEnemyManager({
     leftLeg.castShadow = true;
     leftLeg.userData = { hitZone: 'body', enemyId: id };
     leftLegPivot.add(leftLeg);
-    const leftBoot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.28), crateArmorMat);
+    const leftBoot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.28), mutantBootMat);
     leftBoot.position.set(0, -0.75, -0.04);
     leftLegPivot.add(leftBoot);
     bodyPivot.add(leftLegPivot);
@@ -174,7 +216,7 @@ export function createEnemyManager({
     rightLeg.castShadow = true;
     rightLeg.userData = { hitZone: 'body', enemyId: id };
     rightLegPivot.add(rightLeg);
-    const rightBoot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.28), crateArmorMat);
+    const rightBoot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.28), mutantBootMat);
     rightBoot.position.set(0, -0.75, -0.04);
     rightLegPivot.add(rightBoot);
     bodyPivot.add(rightLegPivot);
@@ -293,10 +335,14 @@ export function createEnemyManager({
     const bodyPivot = new THREE.Group();
     root.add(bodyPivot);
 
+    const pTint = 0.86 + (id % 4) * 0.09;
     const bodyMat = new THREE.MeshStandardMaterial({
-      color: PARASITE_BASE_COLOR.clone(),
+      color: PARASITE_BASE_COLOR.clone().multiplyScalar(pTint),
+      map: charTex.parasiteShell.map,
+      bumpMap: charTex.parasiteShell.bumpMap,
+      bumpScale: 0.035,
       roughness: 0.28,
-      metalness: 0.45,
+      metalness: 0.42,
       emissive: 0x000000,
     });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff2222 });
