@@ -70,6 +70,8 @@ export function createEnemyManager({
   const PARASITE_BASE_COLOR = new THREE.Color(0x1f2822);
 
   const mutantPantsMat = new THREE.MeshStandardMaterial({ color: 0x202428, roughness: 0.9 });
+  const crateArmorMat = new THREE.MeshStandardMaterial({ color: 0x262f38, roughness: 0.58, metalness: 0.45 });
+  const mutantEyeMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
   const lootCrateMat = new THREE.MeshStandardMaterial({
     color: 0x56b847,
     roughness: 0.55,
@@ -155,54 +157,88 @@ export function createEnemyManager({
 
     const leftLegPivot = new THREE.Group();
     leftLegPivot.position.set(-0.16, 0.82, 0);
-    const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.82, 0.24), mutantPantsMat);
-    leftLeg.position.y = -0.41;
+    const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.085, 0.78, 8), mutantPantsMat);
+    leftLeg.position.y = -0.39;
     leftLeg.castShadow = true;
     leftLeg.userData = { hitZone: 'body', enemyId: id };
     leftLegPivot.add(leftLeg);
+    const leftBoot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.28), crateArmorMat);
+    leftBoot.position.set(0, -0.75, -0.04);
+    leftLegPivot.add(leftBoot);
     bodyPivot.add(leftLegPivot);
 
     const rightLegPivot = new THREE.Group();
     rightLegPivot.position.set(0.16, 0.82, 0);
-    const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.82, 0.24), mutantPantsMat);
-    rightLeg.position.y = -0.41;
+    const rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.085, 0.78, 8), mutantPantsMat);
+    rightLeg.position.y = -0.39;
     rightLeg.castShadow = true;
     rightLeg.userData = { hitZone: 'body', enemyId: id };
     rightLegPivot.add(rightLeg);
+    const rightBoot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.28), crateArmorMat);
+    rightBoot.position.set(0, -0.75, -0.04);
+    rightLegPivot.add(rightBoot);
     bodyPivot.add(rightLegPivot);
 
-    const torsoMesh = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.78, 0.36), bodyMat);
+    // Tapered industrial torso with shoulder pads and collar ring
+    const torsoMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.26, 0.78, 8), bodyMat);
+    torsoMesh.scale.set(1.08, 1, 0.68);
     torsoMesh.position.set(0, 1.2, -0.04);
     torsoMesh.rotation.x = 0.14;
     torsoMesh.castShadow = true;
     torsoMesh.userData = { hitZone: 'body', enemyId: id };
     bodyPivot.add(torsoMesh);
 
+    const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.34, 0.26), crateArmorMat);
+    chestPlate.position.set(0, 1.32, -0.14);
+    chestPlate.rotation.x = 0.14;
+    bodyPivot.add(chestPlate);
+
+    for (const sx of [-0.36, 0.36]) {
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), crateArmorMat);
+      pad.scale.set(1.1, 0.75, 1.0);
+      pad.position.set(sx, 1.5, -0.06);
+      bodyPivot.add(pad);
+    }
+
     const leftArmPivot = new THREE.Group();
     leftArmPivot.position.set(-0.42, 1.46, -0.06);
     leftArmPivot.rotation.x = 1.28;
-    const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.68, 0.17), bodyMat);
-    leftArm.position.y = -0.3;
+    const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.068, 0.64, 8), bodyMat);
+    leftArm.position.y = -0.28;
     leftArm.castShadow = true;
     leftArm.userData = { hitZone: 'body', enemyId: id };
     leftArmPivot.add(leftArm);
+    const leftFist = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, 0.14), crateArmorMat);
+    leftFist.position.y = -0.6;
+    leftArmPivot.add(leftFist);
     bodyPivot.add(leftArmPivot);
 
     const rightArmPivot = new THREE.Group();
     rightArmPivot.position.set(0.42, 1.46, -0.06);
     rightArmPivot.rotation.x = 1.22;
-    const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.68, 0.17), bodyMat);
-    rightArm.position.y = -0.3;
+    const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.068, 0.64, 8), bodyMat);
+    rightArm.position.y = -0.28;
     rightArm.castShadow = true;
     rightArm.userData = { hitZone: 'body', enemyId: id };
     rightArmPivot.add(rightArm);
+    const rightFist = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, 0.14), crateArmorMat);
+    rightFist.position.y = -0.6;
+    rightArmPivot.add(rightFist);
     bodyPivot.add(rightArmPivot);
 
-    const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 14), headMat);
+    const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 12), headMat);
+    headMesh.scale.set(0.95, 1.06, 1.02);
     headMesh.position.set(0, 1.82, -0.14);
     headMesh.castShadow = true;
     headMesh.userData = { hitZone: 'head', enemyId: id };
     bodyPivot.add(headMesh);
+    // Glowing recessed eyes/visor for clearer horror silhouette in darkness
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.065, 0.08), mutantEyeMat);
+    visor.position.set(0, 0.03, -0.2);
+    headMesh.add(visor);
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.14), crateArmorMat);
+    jaw.position.set(0, -0.14, -0.12);
+    headMesh.add(jaw);
 
     const { hpBarGroup, hpFill, hpFillMat } = createHPBar(2.32);
     root.add(hpBarGroup);
@@ -265,18 +301,29 @@ export function createEnemyManager({
     });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff2222 });
 
-    // Low compact carapace body
-    const shell = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.28, 0.68), bodyMat);
+    // Segmented organic carapace body
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), bodyMat);
+    shell.scale.set(0.95, 0.56, 1.25);
     shell.position.set(0, 0.34, 0);
     shell.castShadow = true;
     shell.userData = { hitZone: 'body', enemyId: id };
     bodyPivot.add(shell);
 
-    // Glowing red eye on front
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 10), eyeMat);
-    eye.position.set(0, 0.38, -0.34);
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.52), crateArmorMat);
+    ridge.position.set(0, 0.48, 0.04);
+    bodyPivot.add(ridge);
+
+    // Glowing twin eyes + front mandibles
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), eyeMat);
+    eye.position.set(0, 0.36, -0.35);
     eye.userData = { hitZone: 'head', enemyId: id };
     bodyPivot.add(eye);
+    for (const mx of [-0.14, 0.14]) {
+      const fang = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.18, 6), crateArmorMat);
+      fang.rotation.x = -Math.PI / 2;
+      fang.position.set(mx, 0.28, -0.44);
+      bodyPivot.add(fang);
+    }
 
     // 4 splayed legs
     const legs = [];

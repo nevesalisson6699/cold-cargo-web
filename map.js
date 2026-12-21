@@ -1,6 +1,7 @@
 // 5-Sector freighter map, interactive doors, storm visuals, and 2D minimap renderer
 
 import { WORLD_OBJECT_SPECS } from './puzzles.js';
+import { createTexturePack } from './textures.js';
 
 export const SECTORS = {
   A: { id: 'A', name: 'Setor A — Convés Principal' },
@@ -87,31 +88,111 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     }
   }
 
+  // Procedural texture pack (cached 256x256 CanvasTextures)
+  const texPack = createTexturePack(THREE);
+
   // Materials
-  const deckMat = new THREE.MeshStandardMaterial({ color: 0x242b33, roughness: 0.88, metalness: 0.18 });
-  const interiorFloorMat = new THREE.MeshStandardMaterial({ color: 0x2c333b, roughness: 0.82, metalness: 0.25 });
-  const hullMat = new THREE.MeshStandardMaterial({ color: 0x151b22, roughness: 0.9, metalness: 0.2 });
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x39434f, roughness: 0.88, metalness: 0.14 });
-  const innerWallMat = new THREE.MeshStandardMaterial({ color: 0x48525b, roughness: 0.88, metalness: 0.12 });
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x5c6773, roughness: 0.7, metalness: 0.4 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x262f3a, roughness: 0.92, metalness: 0.1 });
-  const pipeMat = new THREE.MeshStandardMaterial({ color: 0x4f5d6b, roughness: 0.55, metalness: 0.55 });
-  const rustPipeMat = new THREE.MeshStandardMaterial({ color: 0x6e4733, roughness: 0.75, metalness: 0.32 });
-  const ductMat = new THREE.MeshStandardMaterial({ color: 0x3f4a55, roughness: 0.65, metalness: 0.48 });
-  const crateMat = new THREE.MeshStandardMaterial({ color: 0x5e4a32, roughness: 0.88, metalness: 0.08 });
-  const crateDarkMat = new THREE.MeshStandardMaterial({ color: 0x313c47, roughness: 0.82, metalness: 0.25 });
-  const hazardMat = new THREE.MeshBasicMaterial({ color: 0xd99b26, transparent: true, opacity: 0.55 });
+  const deckMat = new THREE.MeshStandardMaterial({
+    color: 0xaebbc9,
+    map: texPack.cloneRepeat(texPack.deckFloor.map, 8, 8),
+    bumpMap: texPack.cloneRepeat(texPack.deckFloor.bumpMap, 8, 8),
+    bumpScale: 0.04,
+    roughnessMap: texPack.cloneRepeat(texPack.deckFloor.roughnessMap, 8, 8),
+    roughness: 0.85,
+    metalness: 0.35,
+  });
+  const interiorFloorMat = new THREE.MeshStandardMaterial({
+    color: 0xc2ccd6,
+    map: texPack.cloneRepeat(texPack.interiorFloor.map, 4, 4),
+    bumpMap: texPack.cloneRepeat(texPack.interiorFloor.bumpMap, 4, 4),
+    bumpScale: 0.035,
+    roughnessMap: texPack.cloneRepeat(texPack.interiorFloor.roughnessMap, 4, 4),
+    roughness: 0.82,
+    metalness: 0.38,
+  });
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x151b22, roughness: 0.9, metalness: 0.25 });
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0xb5c2cf,
+    map: texPack.cloneRepeat(texPack.metalWall.map, 3, 2),
+    bumpMap: texPack.cloneRepeat(texPack.metalWall.bumpMap, 3, 2),
+    bumpScale: 0.045,
+    roughnessMap: texPack.cloneRepeat(texPack.metalWall.roughnessMap, 3, 2),
+    roughness: 0.86,
+    metalness: 0.28,
+  });
+  const innerWallMat = new THREE.MeshStandardMaterial({
+    color: 0xc7d0d8,
+    map: texPack.cloneRepeat(texPack.metalWall.map, 2, 2),
+    bumpMap: texPack.cloneRepeat(texPack.metalWall.bumpMap, 2, 2),
+    bumpScale: 0.04,
+    roughnessMap: texPack.cloneRepeat(texPack.metalWall.roughnessMap, 2, 2),
+    roughness: 0.84,
+    metalness: 0.26,
+  });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x677482, roughness: 0.45, metalness: 0.65 });
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: 0x6a7684,
+    map: texPack.cloneRepeat(texPack.interiorFloor.map, 4, 4),
+    roughness: 0.9,
+    metalness: 0.2,
+  });
+  const pipeMat = new THREE.MeshStandardMaterial({ color: 0x5c6b7a, roughness: 0.42, metalness: 0.72 });
+  const rustPipeMat = new THREE.MeshStandardMaterial({ color: 0x764c36, roughness: 0.72, metalness: 0.42 });
+  const ductMat = new THREE.MeshStandardMaterial({
+    color: 0xbec8d2,
+    map: texPack.cloneRepeat(texPack.duct.map, 4, 1),
+    bumpMap: texPack.cloneRepeat(texPack.duct.bumpMap, 4, 1),
+    bumpScale: 0.035,
+    roughness: 0.58,
+    metalness: 0.58,
+  });
+  const crateMat = new THREE.MeshStandardMaterial({
+    color: 0xd0c2b0,
+    map: texPack.crate.map,
+    bumpMap: texPack.crate.bumpMap,
+    bumpScale: 0.05,
+    roughness: 0.86,
+    metalness: 0.1,
+  });
+  const crateDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x43505e,
+    map: texPack.metalWall.map,
+    roughness: 0.68,
+    metalness: 0.42,
+  });
+  const hazardMat = new THREE.MeshBasicMaterial({
+    map: texPack.cloneRepeat(texPack.hazard.map, 3, 1),
+    transparent: true,
+    opacity: 0.78,
+  });
   const coolStripMat = new THREE.MeshBasicMaterial({ color: 0x9ec5e8 });
   const screenCyanMat = new THREE.MeshBasicMaterial({ color: 0x2ea0c8 });
   const screenGreenMat = new THREE.MeshBasicMaterial({ color: 0x38b86a });
 
   function addPipe(x, y, z, len, radius = 0.11, axis = 'z', mat = pipeMat) {
-    const geo = new THREE.CylinderGeometry(radius, radius, len, 8);
+    const geo = new THREE.CylinderGeometry(radius, radius, len, 10);
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
     if (axis === 'x') m.rotation.z = Math.PI / 2;
     else if (axis === 'z') m.rotation.x = Math.PI / 2;
     scene.add(m);
+    // Flange rings along longer pipes for industrial detail
+    if (len >= 4) {
+      const flangeGeo = new THREE.CylinderGeometry(radius * 1.38, radius * 1.38, 0.12, 10);
+      const count = Math.min(4, Math.max(2, Math.floor(len / 5)));
+      for (let i = 0; i < count; i++) {
+        const offset = (i / (count - 1) - 0.5) * (len - 0.8);
+        const f = new THREE.Mesh(flangeGeo, crateDarkMat);
+        f.position.set(
+          x + (axis === 'x' ? offset : 0),
+          y + (axis === 'y' ? offset : 0),
+          z + (axis === 'z' ? offset : 0)
+        );
+        if (axis === 'x') f.rotation.z = Math.PI / 2;
+        else if (axis === 'z') f.rotation.x = Math.PI / 2;
+        scene.add(f);
+      }
+    }
     return m;
   }
 
@@ -171,7 +252,14 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   }
 
   function addStackedTopContainer(x, baseH, z, w, h, d, color) {
-    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0.1 });
+    const mat = new THREE.MeshStandardMaterial({
+      color,
+      map: texPack.cloneRepeat(texPack.container.map, Math.max(1, Math.round(Math.max(w, d) / 2.6)), 1),
+      bumpMap: texPack.cloneRepeat(texPack.container.bumpMap, Math.max(1, Math.round(Math.max(w, d) / 2.6)), 1),
+      bumpScale: 0.055,
+      roughness: 0.78,
+      metalness: 0.28,
+    });
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     mesh.position.set(x, baseH + h / 2, z);
     mesh.castShadow = true;
@@ -248,9 +336,12 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     const sz = isEW ? width : 0.28;
 
     const panelMat = new THREE.MeshStandardMaterial({
-      color: initiallyLocked ? 0x5c2b2b : 0x2c4b3c,
-      roughness: 0.72,
-      metalness: 0.35,
+      color: initiallyLocked ? 0x9b4646 : 0x457a5f,
+      map: texPack.metalWall.map,
+      bumpMap: texPack.metalWall.bumpMap,
+      bumpScale: 0.045,
+      roughness: 0.62,
+      metalness: 0.52,
     });
     const panel = new THREE.Mesh(new THREE.BoxGeometry(sx, height, sz), panelMat);
     panel.position.y = height / 2;
@@ -320,7 +411,15 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   }
 
   function addContainer(x, z, w, h, d, color) {
-    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0.08 });
+    const rep = Math.max(1, Math.round(Math.max(w, d) / 2.6));
+    const mat = new THREE.MeshStandardMaterial({
+      color,
+      map: texPack.cloneRepeat(texPack.container.map, rep, 1),
+      bumpMap: texPack.cloneRepeat(texPack.container.bumpMap, rep, 1),
+      bumpScale: 0.06,
+      roughness: 0.78,
+      metalness: 0.28,
+    });
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     mesh.position.set(x, h / 2, z);
     mesh.castShadow = true;
@@ -328,6 +427,13 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     shootables.push(mesh);
     cameraObstacles.push(mesh);
     scene.add(mesh);
+    // Steel top rim & bottom base trim so containers read as fabricated cargo units
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.14, d + 0.08), crateDarkMat);
+    trim.position.set(x, h - 0.07, z);
+    scene.add(trim);
+    const baseTrim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.12, d + 0.08), crateDarkMat);
+    baseTrim.position.set(x, 0.06, z);
+    scene.add(baseTrim);
     addBoxCollider(x, z, w, d);
     containerSpecs.push({ x, z, w, d, color });
     return mesh;
