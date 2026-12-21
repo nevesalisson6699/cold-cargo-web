@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>COLD CARGO — Fase 4 (Survival Horror)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1118'/%3E%3Cpath d='M16 5l2 7 7 1-5 5 1 8-5-4-5 4 1-8-5-5 7-1z' fill='%2338bdf8'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-container"></div>
+  <div id="damage-vignette" aria-hidden="true"></div>
+
+  <!-- Live HUD -->
+  <div id="hud" class="hidden" aria-live="polite">
+    <div id="top-hud" class="hidden">
+      <div id="controls-hint" class="hidden">
+        <span><kbd data-bind-hint="move">WASD</kbd> Mover</span>
+        <span><kbd data-bind-hint="sprint">Shift</kbd> Correr</span>
+        <span><kbd>RMB</kbd> Mirar</span>
+        <span><kbd>LMB</kbd> Atirar</span>
+        <span><kbd data-bind-hint="reload">R</kbd> Recarga</span>
+        <span><kbd data-bind-hint="interact">E</kbd> Interagir</span>
+        <span><kbd data-bind-hint="flashlight">F</kbd> Lanterna</span>
+        <span><kbd data-bind-hint="inventory">I</kbd> Inventário</span>
+        <span><kbd data-bind-hint="map">M</kbd> Mapa</span>
+        <span><kbd data-bind-hint="pause">P</kbd> Pause</span>
+      </div>
+      <div id="lock-hint" class="hidden">Clique no canvas p/ travar câmera</div>
+    </div>
+
+    <div id="objective-bar" class="hud-panel hidden">
+      <div id="sector-name">Setor A — Convés Principal</div>
+      <div id="objective-text">Explore o Porão (Oeste) e encontre o Cartão de Manutenção e os Fusíveis.</div>
+    </div>
+
+    <div id="crosshair" aria-hidden="true">
+      <span class="ch-line ch-top"></span>
+      <span class="ch-line ch-bottom"></span>
+      <span class="ch-line ch-left"></span>
+      <span class="ch-line ch-right"></span>
+      <span class="ch-dot"></span>
+    </div>
+
+    <div id="hitmarker" class="hidden" aria-hidden="true">
+      <span class="hm-line hm-tl"></span>
+      <span class="hm-line hm-tr"></span>
+      <span class="hm-line hm-bl"></span>
+      <span class="hm-line hm-br"></span>
+    </div>
+
+    <div id="reload-bar" aria-hidden="true">
+      <div id="reload-fill"></div>
+    </div>
+
+    <div id="hit-feedback" class="hidden"></div>
+    <div id="story-subtitle" class="hidden" aria-live="polite"></div>
+    <div id="interact-prompt" class="hidden"></div>
+
+    <div id="status-panel" class="hud-panel">
+      <div class="status-row">
+        <div id="state-badge">NORMAL</div>
+      </div>
+      <div id="hp-wrap" class="bar-wrap">
+        <div class="hp-header"><span>HP</span><span id="hp-value">100</span></div>
+        <div id="hp-bar-bg" class="stat-bar-bg"><div id="hp-bar-fill"></div></div>
+      </div>
+      <div id="armor-wrap" class="bar-wrap">
+        <div class="hp-header"><span>ARMOR</span><span id="armor-value">25</span></div>
+        <div id="armor-bar-bg" class="stat-bar-bg"><div id="armor-bar-fill"></div></div>
+      </div>
+      <div id="stamina-wrap" class="bar-wrap">
+        <div class="hp-header"><span>STAMINA</span><span id="stamina-value">100</span></div>
+        <div id="stamina-bar-bg" class="stat-bar-bg"><div id="stamina-bar-fill"></div></div>
+      </div>
+    </div>
+
+    <div id="radar-panel" class="hud-panel">
+      <canvas id="radar" width="96" height="96"></canvas>
+      <div class="radar-map-hint"><kbd data-bind-hint="map">M</kbd></div>
+    </div>
+
+    <div id="ammo-panel" class="hud-panel">
+      <div id="weapon-row">
+        <span id="weapon-name">[2] PISTOLA</span>
+        <span id="weapon-slots"></span>
+      </div>
+      <div class="ammo-top-row">
+        <span class="ammo-label">MUNIÇÃO</span>
+        <div id="flashlight-badge" class="on">[F] ON</div>
+      </div>
+      <div class="ammo-value">
+        <span id="ammo-current">12</span>
+        <span class="ammo-sep">/</span>
+        <span id="ammo-reserve">24</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start Menu over live storm scene -->
+  <div id="start-menu" class="overlay-screen">
+    <div class="menu-box">
+      <div class="menu-kicker">SURVIVAL HORROR EM ALTO-MAR</div>
+      <h1 class="menu-title">COLD CARGO</h1>
+      <p class="menu-sub">Setores A–E • Energia caída • Extração bloqueada</p>
+      <div class="difficulty-picker" role="group" aria-label="Dificuldade">
+        <span class="difficulty-label">DIFICULDADE</span>
+        <div class="difficulty-options">
+          <button type="button" class="diff-btn" data-diff="easy">Fácil</button>
+          <button type="button" class="diff-btn active" data-diff="normal">Normal</button>
+          <button type="button" class="diff-btn" data-diff="nightmare">Pesadelo</button>
+        </div>
+      </div>
+      <div class="menu-actions">
+        <button id="btn-start" type="button" class="btn-primary">INICIAR</button>
+        <button id="btn-start-settings" type="button" class="btn-secondary">CONFIGURAÇÕES</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause & Settings Menu -->
+  <div id="pause-menu" class="overlay-screen hidden">
+    <div class="modal-card">
+      <div id="pause-main">
+        <h2>PAUSA</h2>
+        <div class="menu-actions vertical">
+          <button id="btn-resume" type="button" class="btn-primary">RETOMAR</button>
+          <button id="btn-tab-controls" type="button" class="btn-secondary">CONTROLES</button>
+          <button id="btn-tab-audio" type="button" class="btn-secondary">CONFIG. DE ÁUDIO</button>
+          <button id="btn-tab-graphics" type="button" class="btn-secondary">CONFIG. DE GRÁFICOS</button>
+          <button id="btn-restart-pause" type="button" class="btn-secondary">REINICIAR</button>
+          <button id="btn-to-menu" type="button" class="btn-danger">VOLTAR AO MENU</button>
+        </div>
+      </div>
+
+      <div id="pause-controls" class="hidden">
+        <h2>CONTROLES</h2>
+        <div id="controls-notice" class="controls-notice" aria-live="polite"></div>
+        <div id="rebind-list" class="rebind-list"></div>
+        <div class="controls-section-title">Mouse</div>
+        <div class="settings-list">
+          <label class="slider-row">
+            <span>Sensibilidade do Mouse <strong id="mouse-sens-val">1.0x</strong></span>
+            <input id="mouse-sensitivity" type="range" min="0.2" max="2.5" step="0.1" value="1.0" />
+          </label>
+          <label class="check-row">
+            <input id="mouse-invert-x" type="checkbox" />
+            <span>Inverter Eixo X</span>
+          </label>
+          <label class="check-row">
+            <input id="mouse-invert-y" type="checkbox" />
+            <span>Inverter Eixo Y</span>
+          </label>
+        </div>
+        <div class="controls-actions">
+          <button id="btn-reset-controls" type="button" class="btn-danger">RESTAURAR PADRÃO</button>
+          <button type="button" class="btn-secondary" data-pause-back>VOLTAR</button>
+        </div>
+      </div>
+
+      <div id="pause-audio" class="hidden">
+        <h2>ÁUDIO</h2>
+        <div class="settings-list">
+          <label class="slider-row">
+            <span>Volume Geral <strong id="audio-master-val">80%</strong></span>
+            <input id="audio-master" type="range" min="0" max="100" value="80" />
+          </label>
+          <label class="slider-row">
+            <span>Efeitos (Tiros/Passos) <strong id="audio-sfx-val">85%</strong></span>
+            <input id="audio-sfx" type="range" min="0" max="100" value="85" />
+          </label>
+          <label class="slider-row">
+            <span>Ambiente (Chuva/Trovões) <strong id="audio-ambient-val">65%</strong></span>
+            <input id="audio-ambient" type="range" min="0" max="100" value="65" />
+          </label>
+          <label class="check-row">
+            <input id="audio-muted" type="checkbox" />
+            <span>Mudo rápido</span>
+          </label>
+        </div>
+        <button type="button" class="btn-secondary" data-pause-back>VOLTAR</button>
+      </div>
+
+      <div id="pause-graphics" class="hidden">
+        <h2>GRÁFICOS</h2>
+        <div class="settings-list">
+          <label class="select-row">
+            <span>Qualidade</span>
+            <select id="gfx-quality">
+              <option value="low">Baixa</option>
+              <option value="medium" selected>Média</option>
+              <option value="high">Alta</option>
+            </select>
+          </label>
+          <label class="check-row">
+            <input id="gfx-ship-bob" type="checkbox" checked />
+            <span>Balanço do navio (conforto)</span>
+          </label>
+          <div class="records-row">
+            <button id="btn-reset-records" type="button" class="btn-danger btn-subtle">ZERAR RECORDES</button>
+            <div id="records-notice" class="controls-notice" aria-live="polite"></div>
+          </div>
+        </div>
+        <button type="button" class="btn-secondary" data-pause-back>VOLTAR</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inventory Modal -->
+  <div id="inventory-modal" class="overlay-screen hidden">
+    <div class="modal-card wide">
+      <h2>INVENTÁRIO</h2>
+      <div id="inventory-empty" class="modal-status">Nenhum item-chave ou nota coletada ainda.</div>
+      <div id="inventory-grid"></div>
+      <button id="btn-close-inventory" type="button" class="btn-secondary">FECHAR [I / ESC]</button>
+    </div>
+  </div>
+
+  <!-- Full Map Modal (Fog of War) -->
+  <div id="map-modal" class="overlay-screen hidden">
+    <div class="modal-card wide">
+      <h2>MAPA DO NAVIO</h2>
+      <div id="full-map-objective" class="full-map-objective"></div>
+      <canvas id="full-map" width="460" height="360"></canvas>
+      <div class="map-legend">
+        <span><i class="lg-swatch lg-pending"></i>Visitado — Pendente</span>
+        <span><i class="lg-swatch lg-complete"></i>Completo</span>
+        <span><i class="lg-swatch lg-unexplored"></i>Não explorado</span>
+        <span><i class="lg-swatch lg-player"></i>Você</span>
+      </div>
+      <button id="btn-close-map" type="button" class="btn-secondary">FECHAR [M / ESC]</button>
+    </div>
+  </div>
+
+  <!-- Safe Keypad Modal -->
+  <div id="keypad-modal" class="overlay-screen hidden">
+    <div class="modal-card narrow">
+      <h2>COFRE DA PONTE</h2>
+      <div id="keypad-display">----</div>
+      <div id="keypad-status" class="modal-status">Digite a senha de 4 dígitos</div>
+      <div class="keypad-grid">
+        <button type="button" class="kp-btn" data-key="1">1</button>
+        <button type="button" class="kp-btn" data-key="2">2</button>
+        <button type="button" class="kp-btn" data-key="3">3</button>
+        <button type="button" class="kp-btn" data-key="4">4</button>
+        <button type="button" class="kp-btn" data-key="5">5</button>
+        <button type="button" class="kp-btn" data-key="6">6</button>
+        <button type="button" class="kp-btn" data-key="7">7</button>
+        <button type="button" class="kp-btn" data-key="8">8</button>
+        <button type="button" class="kp-btn" data-key="9">9</button>
+        <button type="button" class="kp-btn kp-clear" data-key="C">C</button>
+        <button type="button" class="kp-btn" data-key="0">0</button>
+        <button type="button" class="kp-btn kp-ok" data-key="OK">OK</button>
+      </div>
+      <button id="btn-close-keypad" type="button" class="btn-secondary">FECHAR</button>
+    </div>
+  </div>
+
+  <!-- Fuse Panel Modal -->
+  <div id="fuse-modal" class="overlay-screen hidden">
+    <div class="modal-card narrow">
+      <h2>PAINEL DE FUSÍVEIS</h2>
+      <div id="fuse-status" class="modal-status">Encaixe na ordem: AZUL → VERMELHO → VERDE</div>
+      <div id="fuse-buttons"></div>
+      <button id="btn-close-fuse" type="button" class="btn-secondary">FECHAR</button>
+    </div>
+  </div>
+
+  <!-- Game Over Screen -->
+  <div id="game-over" class="overlay-screen hidden">
+    <div class="modal-card narrow">
+      <h2 class="title-danger">GAME OVER</h2>
+      <p class="modal-desc">Você sucumbiu a bordo do cargueiro.</p>
+      <button id="restart-btn" type="button" class="btn-primary">REINICIAR</button>
+      <span class="restart-hint">ou pressione <kbd>R</kbd></span>
+    </div>
+  </div>
+
+  <!-- Cinematic Intro Overlay -->
+  <div id="intro-overlay" class="hidden" aria-live="polite">
+    <div id="intro-fade"></div>
+    <div class="intro-bottom">
+      <div id="intro-caption"></div>
+      <button id="btn-skip-intro" type="button" class="btn-secondary intro-skip-btn">[ESPAÇO] PULAR</button>
+    </div>
+  </div>
+
+  <!-- Note Reader Modal -->
+  <div id="note-reader-modal" class="overlay-screen hidden">
+    <div class="modal-card">
+      <h2 id="note-reader-title">NOTA</h2>
+      <div id="note-reader-body" class="note-reader-body"></div>
+      <button id="btn-close-note-reader" type="button" class="btn-secondary">FECHAR</button>
+    </div>
+  </div>
+
+  <!-- Mission Complete Screen -->
+  <div id="mission-complete" class="overlay-screen hidden">
+    <div class="modal-card narrow">
+      <h2 class="title-success">MISSÃO CONCLUÍDA</h2>
+      <p class="modal-desc">Você acionou o socorro e escapou pela balsa da popa.</p>
+      <p id="mission-epilogue" class="mission-epilogue">
+        A balsa se afasta na tempestade enquanto o M/V Meridian-4 desaparece na névoa.
+        Pelo rádio, o último alerta da Helios BioMaritime repete: protocolo de encerramento pendente.
+      </p>
+      <div id="mission-stats"></div>
+      <button id="btn-play-again" type="button" class="btn-primary">JOGAR NOVAMENTE</button>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

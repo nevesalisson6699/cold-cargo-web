@@ -1,0 +1,850 @@
+// Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired)
+
+const ENEMY_MAX_HP = 100;
+const ENEMY_BODY_DAMAGE = 35;
+const ENEMY_DOWNED_DURATION = 6.0;
+const ENEMY_REVIVE_HP = 50;
+const MUTANT_ATTACK_RANGE = 1.7;
+const MUTANT_MIN_DIST = 1.15;
+const MUTANT_ATTACK_COOLDOWN = 1.25;
+const MUTANT_ATTACK_DAMAGE = 20;
+const MUTANT_DETECT_DIST = 10.0;
+const MUTANT_PATROL_SPEED = 1.3;
+const MUTANT_CHASE_SPEED = 2.6;
+
+const PARASITE_MAX_HP = 40;
+const PARASITE_BODY_DAMAGE = 40; // Dies cleanly on solid hit / single shot
+const PARASITE_MIN_DIST = 1.55;
+const PARASITE_ATTACK_RANGE = 2.05;
+const PARASITE_ATTACK_COOLDOWN = 1.15;
+const PARASITE_ATTACK_DAMAGE = 12;
+const PARASITE_DETECT_DIST = 12.0;
+const PARASITE_PATROL_SPEED = 2.4;
+const PARASITE_CHASE_SPEED = 4.2;
+
+const ENEMY_HEAR_SHOT_DIST = 19;
+const ENEMY_RADIUS = 0.45;
+const PARASITE_RADIUS = 0.34;
+const INTERACT_DIST = 2.35;
+
+export function createEnemyManager({
+  THREE,
+  scene,
+  shootables,
+  resolveHorizontalCollision,
+  onPlayerDamage,
+  onParasiteAlert,
+  onEnemySound,
+}) {
+  const enemies = [];
+  const crushParticles = [];
+  let difficulty = {
+    hpMult: 1.0,
+    dmgMult: 1.0,
+    downedDuration: ENEMY_DOWNED_DURATION,
+  };
+
+  function setDifficulty(preset) {
+    if (!preset) return;
+    difficulty = {
+      hpMult: typeof preset.hpMult === 'number' ? preset.hpMult : 1.0,
+      dmgMult: typeof preset.dmgMult === 'number' ? preset.dmgMult : 1.0,
+      downedDuration:
+        typeof preset.downedDuration === 'number' ? preset.downedDuration : ENEMY_DOWNED_DURATION,
+    };
+    for (const e of enemies) {
+      if (e.state === 'MORTO') continue;
+      const baseMax = e.type === 'parasite' ? PARASITE_MAX_HP : ENEMY_MAX_HP;
+      const nextMax = Math.max(1, Math.round(baseMax * difficulty.hpMult));
+      const ratio = e.maxHP > 0 ? e.hp / e.maxHP : 1;
+      e.maxHP = nextMax;
+      e.hp = e.state === 'DERRUBADO' ? 0 : Math.max(1, Math.round(nextMax * ratio));
+    }
+  }
+
+  const BASE_BODY_COLOR = new THREE.Color(0x6e7d63);
+  const BASE_HEAD_COLOR = new THREE.Color(0xb89c94);
+  const DEAD_BODY_COLOR = new THREE.Color(0x3a3e3a);
+  const FLASH_BODY_COLOR = new THREE.Color(0xff9f1c);
+  const FLASH_HEAD_COLOR = new THREE.Color(0xff1e1e);
+  const PARASITE_BASE_COLOR = new THREE.Color(0x1f2822);
+
+  const mutantPantsMat = new THREE.MeshStandardMaterial({ color: 0x202428, roughness: 0.9 });
+  const lootCrateMat = new THREE.MeshStandardMaterial({
+    color: 0x56b847,
+    roughness: 0.55,
+    metalness: 0.2,
+    emissive: 0x1d4d16,
+    emissiveIntensity: 0.55,
+  });
+  const lootStripeMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+  const particleGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+  const particleMat = new THREE.MeshBasicMaterial({ color: 0xd91e18 });
+
+  const tmpToPlayer = new THREE.Vector3();
+  const tmpForward = new THREE.Vector3();
+  const tmpHeadWorld = new THREE.Vector3();
+
+  function spawnBloodBurst(worldPos, count = 10) {
+    for (let i = 0; i < count; i++) {
+      const p = new THREE.Mesh(particleGeo, particleMat);
+      p.position.copy(worldPos);
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 1.4 + Math.random() * 2.8;
+      scene.add(p);
+      crushParticles.push({
+        mesh: p,
+        vx: Math.cos(angle) * speed,
+        vy: 1.8 + Math.random() * 2.6,
+        vz: Math.sin(angle) * speed,
+        life: 0.45 + Math.random() * 0.25,
+      });
+    }
+  }
+
+  function createLootMesh() {
+    const g = new THREE.Group();
+    g.visible = false;
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.34), lootCrateMat);
+    crate.position.y = 0.12;
+    crate.castShadow = true;
+    g.add(crate);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.06, 0.12), lootStripeMat);
+    stripe.position.y = 0.16;
+    g.add(stripe);
+    scene.add(g);
+    return g;
+  }
+
+  function createHPBar(yOffset) {
+    const hpBarGroup = new THREE.Group();
+    hpBarGroup.position.set(0, yOffset, 0);
+    hpBarGroup.visible = false;
+    const hpBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.92, 0.11),
+      new THREE.MeshBasicMaterial({ color: 0x0b0f14, side: THREE.DoubleSide })
+    );
+    hpBarGroup.add(hpBg);
+    const hpFillMat = new THREE.MeshBasicMaterial({ color: 0x45c445, side: THREE.DoubleSide });
+    const hpFill = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.065), hpFillMat);
+    hpFill.position.z = 0.005;
+    hpBarGroup.add(hpFill);
+    return { hpBarGroup, hpFill, hpFillMat };
+  }
+
+  function createMutant({ id, startX, startZ, waypoints, isReinforcement = false }) {
+    const root = new THREE.Group();
+    root.position.set(startX, 0, startZ);
+    scene.add(root);
+
+    const bodyPivot = new THREE.Group();
+    root.add(bodyPivot);
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: BASE_BODY_COLOR.clone(),
+      roughness: 0.72,
+      metalness: 0.08,
+      emissive: 0x000000,
+    });
+    const headMat = new THREE.MeshStandardMaterial({
+      color: BASE_HEAD_COLOR.clone(),
+      roughness: 0.62,
+      metalness: 0.08,
+      emissive: 0x000000,
+    });
+
+    const leftLegPivot = new THREE.Group();
+    leftLegPivot.position.set(-0.16, 0.82, 0);
+    const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.82, 0.24), mutantPantsMat);
+    leftLeg.position.y = -0.41;
+    leftLeg.castShadow = true;
+    leftLeg.userData = { hitZone: 'body', enemyId: id };
+    leftLegPivot.add(leftLeg);
+    bodyPivot.add(leftLegPivot);
+
+    const rightLegPivot = new THREE.Group();
+    rightLegPivot.position.set(0.16, 0.82, 0);
+    const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.82, 0.24), mutantPantsMat);
+    rightLeg.position.y = -0.41;
+    rightLeg.castShadow = true;
+    rightLeg.userData = { hitZone: 'body', enemyId: id };
+    rightLegPivot.add(rightLeg);
+    bodyPivot.add(rightLegPivot);
+
+    const torsoMesh = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.78, 0.36), bodyMat);
+    torsoMesh.position.set(0, 1.2, -0.04);
+    torsoMesh.rotation.x = 0.14;
+    torsoMesh.castShadow = true;
+    torsoMesh.userData = { hitZone: 'body', enemyId: id };
+    bodyPivot.add(torsoMesh);
+
+    const leftArmPivot = new THREE.Group();
+    leftArmPivot.position.set(-0.42, 1.46, -0.06);
+    leftArmPivot.rotation.x = 1.28;
+    const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.68, 0.17), bodyMat);
+    leftArm.position.y = -0.3;
+    leftArm.castShadow = true;
+    leftArm.userData = { hitZone: 'body', enemyId: id };
+    leftArmPivot.add(leftArm);
+    bodyPivot.add(leftArmPivot);
+
+    const rightArmPivot = new THREE.Group();
+    rightArmPivot.position.set(0.42, 1.46, -0.06);
+    rightArmPivot.rotation.x = 1.22;
+    const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.68, 0.17), bodyMat);
+    rightArm.position.y = -0.3;
+    rightArm.castShadow = true;
+    rightArm.userData = { hitZone: 'body', enemyId: id };
+    rightArmPivot.add(rightArm);
+    bodyPivot.add(rightArmPivot);
+
+    const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 14), headMat);
+    headMesh.position.set(0, 1.82, -0.14);
+    headMesh.castShadow = true;
+    headMesh.userData = { hitZone: 'head', enemyId: id };
+    bodyPivot.add(headMesh);
+
+    const { hpBarGroup, hpFill, hpFillMat } = createHPBar(2.32);
+    root.add(hpBarGroup);
+    const lootGroup = createLootMesh();
+    const hitMeshes = [torsoMesh, leftLeg, rightLeg, leftArm, rightArm, headMesh];
+    shootables.push(...hitMeshes);
+
+    const scaledMaxHP = Math.max(1, Math.round(ENEMY_MAX_HP * difficulty.hpMult));
+
+    return {
+      id,
+      type: 'mutant',
+      isReinforcement,
+      maxHP: scaledMaxHP,
+      startX,
+      startZ,
+      waypoints,
+      waypointIndex: 0,
+      root,
+      bodyPivot,
+      leftLegPivot,
+      rightLegPivot,
+      leftArmPivot,
+      rightArmPivot,
+      headMesh,
+      bodyMat,
+      headMat,
+      hpBarGroup,
+      hpFill,
+      hpFillMat,
+      lootGroup,
+      hitMeshes,
+      state: 'PATRULHA',
+      hp: scaledMaxHP,
+      downedTimer: 0,
+      attackCooldown: 0,
+      attackAnimTimer: 0,
+      walkCycle: Math.random() * Math.PI * 2,
+      flashTimer: 0,
+      flashZone: null,
+      looted: false,
+      damaged: false,
+      hissed: false,
+    };
+  }
+
+  function createParasite({ id, startX, startZ, waypoints, isReinforcement = false }) {
+    const root = new THREE.Group();
+    root.position.set(startX, 0, startZ);
+    scene.add(root);
+
+    const bodyPivot = new THREE.Group();
+    root.add(bodyPivot);
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: PARASITE_BASE_COLOR.clone(),
+      roughness: 0.28,
+      metalness: 0.45,
+      emissive: 0x000000,
+    });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff2222 });
+
+    // Low compact carapace body
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.28, 0.68), bodyMat);
+    shell.position.set(0, 0.34, 0);
+    shell.castShadow = true;
+    shell.userData = { hitZone: 'body', enemyId: id };
+    bodyPivot.add(shell);
+
+    // Glowing red eye on front
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 10), eyeMat);
+    eye.position.set(0, 0.38, -0.34);
+    eye.userData = { hitZone: 'head', enemyId: id };
+    bodyPivot.add(eye);
+
+    // 4 splayed legs
+    const legs = [];
+    const legOffsets = [
+      [-0.3, -0.22, 0.45],
+      [0.3, -0.22, -0.45],
+      [-0.3, 0.22, 0.45],
+      [0.3, 0.22, -0.45],
+    ];
+    for (const [lx, lz, rz] of legOffsets) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.38, 0.08), bodyMat);
+      leg.position.set(lx, 0.18, lz);
+      leg.rotation.z = rz;
+      leg.userData = { hitZone: 'body', enemyId: id };
+      bodyPivot.add(leg);
+      legs.push(leg);
+    }
+
+    // Generous invisible hitbox so moving low parasites are easy to shoot cleanly
+    const hitboxMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const hitbox = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.72, 0.92), hitboxMat);
+    hitbox.position.set(0, 0.36, 0);
+    hitbox.userData = { hitZone: 'body', enemyId: id };
+    bodyPivot.add(hitbox);
+
+    const { hpBarGroup, hpFill, hpFillMat } = createHPBar(0.95);
+    root.add(hpBarGroup);
+    const lootGroup = createLootMesh();
+    const hitMeshes = [shell, eye, ...legs, hitbox];
+    shootables.push(...hitMeshes);
+
+    const scaledMaxHP = Math.max(1, Math.round(PARASITE_MAX_HP * difficulty.hpMult));
+
+    return {
+      id,
+      type: 'parasite',
+      isReinforcement,
+      maxHP: scaledMaxHP,
+      startX,
+      startZ,
+      waypoints,
+      waypointIndex: 0,
+      root,
+      bodyPivot,
+      headMesh: eye,
+      bodyMat,
+      headMat: eyeMat,
+      legs,
+      hpBarGroup,
+      hpFill,
+      hpFillMat,
+      lootGroup,
+      hitMeshes,
+      state: 'PATRULHA',
+      hp: scaledMaxHP,
+      downedTimer: 0,
+      attackCooldown: 0,
+      attackAnimTimer: 0,
+      walkCycle: Math.random() * Math.PI * 2,
+      flashTimer: 0,
+      flashZone: null,
+      looted: false,
+      damaged: false,
+      hissed: false,
+    };
+  }
+
+  let nextId = 1;
+
+  function spawnInitialEnemies() {
+    // Sector A — Main Deck Mutant
+    enemies.push(createMutant({
+      id: nextId++,
+      startX: 0,
+      startZ: -2.0,
+      waypoints: [{ x: -2.8, z: -2.0 }, { x: 2.8, z: -2.0 }, { x: 2.8, z: -7.5 }, { x: -2.8, z: -7.5 }],
+    }));
+
+    // Sector B — Central Corridor Mutant
+    enemies.push(createMutant({
+      id: nextId++,
+      startX: 0,
+      startZ: -19.5,
+      waypoints: [{ x: -2.4, z: -19.5 }, { x: 2.4, z: -19.5 }, { x: 0, z: -23.5 }],
+    }));
+
+    // Sector C — Engine Room Mutant
+    enemies.push(createMutant({
+      id: nextId++,
+      startX: 13.5,
+      startZ: -20.0,
+      waypoints: [{ x: 11.2, z: -18.5 }, { x: 14.5, z: -24.5 }, { x: 11.5, z: -25.0 }],
+    }));
+
+    // Sector D — Cargo Hold Mutant + Fast Parasite ambush
+    enemies.push(createMutant({
+      id: nextId++,
+      startX: -14.5,
+      startZ: -24.5,
+      waypoints: [{ x: -12.0, z: -22.5 }, { x: -18.5, z: -26.5 }, { x: -12.0, z: -28.0 }],
+    }));
+    enemies.push(createParasite({
+      id: nextId++,
+      startX: -19.5,
+      startZ: -22.0,
+      waypoints: [{ x: -17.5, z: -20.5 }, { x: -21.0, z: -26.5 }],
+    }));
+
+    // Sector E — Bridge Mutant
+    enemies.push(createMutant({
+      id: nextId++,
+      startX: 0,
+      startZ: -33.2,
+      waypoints: [{ x: -3.2, z: -32.8 }, { x: 3.2, z: -32.8 }],
+    }));
+  }
+
+  spawnInitialEnemies();
+
+  function spawnGeneratorAmbush() {
+    // Backtracking reinforcement: parasite in Corridor + mutant on Deck
+    enemies.push(createParasite({
+      id: nextId++,
+      startX: 2.2,
+      startZ: -21.0,
+      waypoints: [{ x: -2.2, z: -21.0 }, { x: 2.2, z: -21.0 }],
+      isReinforcement: true,
+    }));
+    enemies.push(createMutant({
+      id: nextId++,
+      startX: 5.5,
+      startZ: -6.5,
+      waypoints: [{ x: 2.0, z: -6.5 }, { x: 2.0, z: 3.5 }],
+      isReinforcement: true,
+    }));
+  }
+
+  function spawnExtractionAmbush() {
+    // Final sprint ambush on Main Deck
+    enemies.push(createParasite({
+      id: nextId++,
+      startX: -3.2,
+      startZ: 4.0,
+      waypoints: [{ x: 0, z: 6.0 }, { x: -3.2, z: 2.0 }],
+      isReinforcement: true,
+    }));
+    enemies.push(createMutant({
+      id: nextId++,
+      startX: 3.0,
+      startZ: 8.5,
+      waypoints: [{ x: -1.5, z: 9.5 }, { x: 3.0, z: 8.5 }],
+      isReinforcement: true,
+    }));
+  }
+
+  function getById(id) {
+    return enemies.find((e) => e.id === id) || null;
+  }
+
+  const MIN_CORPSE_SEPARATION = 1.15;
+
+  function removeHitMeshesFromShootables(enemy) {
+    for (const m of enemy.hitMeshes) {
+      const idx = shootables.indexOf(m);
+      if (idx !== -1) shootables.splice(idx, 1);
+    }
+  }
+
+  function applyKnockbackAwayFrom(enemy, playerPos, minSep = MIN_CORPSE_SEPARATION) {
+    if (!playerPos) return;
+    const pos = enemy.root.position;
+    let dx = pos.x - playerPos.x;
+    let dz = pos.z - playerPos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < minSep) {
+      if (dist > 0.001) {
+        dx /= dist;
+        dz /= dist;
+      } else {
+        dx = -Math.sin(enemy.root.rotation.y);
+        dz = -Math.cos(enemy.root.rotation.y);
+        if (Math.hypot(dx, dz) < 0.001) {
+          dx = 0;
+          dz = 1;
+        }
+      }
+      const push = minSep - dist + 0.08;
+      pos.x += dx * push;
+      pos.z += dz * push;
+      const radius = enemy.type === 'parasite' ? PARASITE_RADIUS : ENEMY_RADIUS;
+      resolveHorizontalCollision(pos, radius);
+    }
+    pos.y = 0;
+  }
+
+  function killEnemy(enemy, wasHeadCrush = false, playerPos = null) {
+    enemy.state = 'MORTO';
+    enemy.hp = 0;
+    enemy.downedTimer = 0;
+    enemy.hpBarGroup.visible = false;
+    removeHitMeshesFromShootables(enemy);
+    applyKnockbackAwayFrom(enemy, playerPos, MIN_CORPSE_SEPARATION);
+    enemy.root.position.y = 0;
+    enemy.bodyPivot.rotation.x = enemy.type === 'parasite' ? Math.PI : -Math.PI / 2;
+    enemy.bodyPivot.position.y = enemy.type === 'parasite' ? 0.36 : 0.22;
+    if (enemy.type === 'mutant') {
+      enemy.headMesh.scale.setScalar(wasHeadCrush ? 0.35 : 0.62);
+      enemy.headMat.color.setHex(0x521212);
+      enemy.headMat.emissive.setHex(0x000000);
+    }
+    enemy.bodyMat.color.copy(DEAD_BODY_COLOR);
+    enemy.bodyMat.emissive.setHex(0x000000);
+
+    enemy.headMesh.getWorldPosition(tmpHeadWorld);
+    tmpHeadWorld.y = Math.max(0.25, tmpHeadWorld.y);
+    spawnBloodBurst(tmpHeadWorld, wasHeadCrush ? 14 : enemy.type === 'parasite' ? 7 : 9);
+
+    if (!enemy.looted) {
+      enemy.lootGroup.position.set(enemy.root.position.x + 0.55, 0, enemy.root.position.z + 0.35);
+      enemy.lootGroup.visible = true;
+    }
+  }
+
+  function applyHit(enemy, zone, playerPos = null, dmgMult = 1, opts = {}) {
+    if (!enemy || enemy.state === 'MORTO') return { valid: false, killed: false };
+    enemy.flashZone = zone;
+    enemy.flashTimer = 0.2;
+    enemy.damaged = true;
+
+    if (enemy.type === 'parasite') {
+      enemy.hp = Math.max(0, enemy.hp - PARASITE_BODY_DAMAGE * dmgMult);
+      if (enemy.hp <= 0) {
+        killEnemy(enemy, false, playerPos);
+        return { valid: true, killed: true, zone };
+      }
+      enemy.state = 'PERSEGUINDO';
+      return { valid: true, killed: false, zone };
+    }
+
+    // Mutant (Cold Fear rules)
+    if (opts.finisher && enemy.state === 'DERRUBADO') {
+      killEnemy(enemy, true, playerPos);
+      return { valid: true, killed: true, zone: 'body' };
+    }
+    if (opts.noHeadKill) zone = 'body';
+    if (zone === 'head') {
+      killEnemy(enemy, false, playerPos);
+      return { valid: true, killed: true, zone };
+    }
+
+    if (enemy.state !== 'DERRUBADO') {
+      enemy.hp = Math.max(0, enemy.hp - ENEMY_BODY_DAMAGE * dmgMult);
+      enemy.state = enemy.hp <= 0 ? 'DERRUBADO' : 'PERSEGUINDO';
+      if (enemy.state === 'DERRUBADO') {
+        enemy.downedTimer = difficulty.downedDuration;
+        enemy.hpBarGroup.visible = false;
+        applyKnockbackAwayFrom(enemy, playerPos, MIN_CORPSE_SEPARATION);
+      }
+    }
+    return { valid: true, killed: false, zone };
+  }
+
+  function alertByGunshot(playerPos) {
+    for (const e of enemies) {
+      if (e.state === 'PATRULHA') {
+        if (e.root.position.distanceTo(playerPos) <= ENEMY_HEAR_SHOT_DIST) {
+          e.state = 'PERSEGUINDO';
+        }
+      }
+    }
+  }
+
+  function update(dt, playerPos, camera, timeSec, gameOver) {
+    // Particles
+    for (let i = crushParticles.length - 1; i >= 0; i--) {
+      const p = crushParticles[i];
+      p.life -= dt;
+      p.vy -= 9.8 * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y = Math.max(0.05, p.mesh.position.y + p.vy * dt);
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.scale.setScalar(Math.max(0.01, p.life / 0.6));
+      if (p.life <= 0) {
+        scene.remove(p.mesh);
+        crushParticles.splice(i, 1);
+      }
+    }
+
+    let bestInteract = null;
+    let bestDist = INTERACT_DIST + 0.01;
+
+    for (const e of enemies) {
+      const pos = e.root.position;
+      tmpToPlayer.subVectors(playerPos, pos);
+      tmpToPlayer.y = 0;
+      const dist = tmpToPlayer.length();
+
+      const showHP =
+        e.state !== 'MORTO' &&
+        e.state !== 'DERRUBADO' &&
+        (e.damaged || e.state === 'PERSEGUINDO' || e.state === 'ATACANDO');
+      e.hpBarGroup.visible = showHP;
+      if (showHP) {
+        e.hpBarGroup.quaternion.copy(camera.quaternion);
+        const ratio = THREE.MathUtils.clamp(e.hp / e.maxHP, 0.02, 1);
+        e.hpFill.scale.x = e.state === 'DERRUBADO' ? 0.02 : ratio;
+        e.hpFill.position.x = -((1 - e.hpFill.scale.x) * 0.86) / 2;
+        e.hpFillMat.color.setHex(
+          e.state === 'DERRUBADO' ? 0xff2a2a : ratio > 0.5 ? 0x45c445 : ratio > 0.25 ? 0xf0b429 : 0xff2a2a
+        );
+      }
+
+      if (e.flashTimer > 0) {
+        e.flashTimer -= dt;
+        const intensity = Math.max(0, e.flashTimer / 0.2);
+        if (e.state !== 'MORTO') {
+          if (e.type === 'mutant' && e.flashZone === 'head') {
+            e.headMat.color.lerpColors(BASE_HEAD_COLOR, FLASH_HEAD_COLOR, intensity);
+            e.headMat.emissive.setHex(0xff1e1e).multiplyScalar(intensity * 0.9);
+          } else {
+            const base = e.type === 'parasite' ? PARASITE_BASE_COLOR : BASE_BODY_COLOR;
+            e.bodyMat.color.lerpColors(base, FLASH_BODY_COLOR, intensity);
+            e.bodyMat.emissive.setHex(0xff9f1c).multiplyScalar(intensity * 0.75);
+          }
+        }
+        if (e.flashTimer <= 0 && e.state !== 'MORTO') {
+          e.bodyMat.color.copy(e.type === 'parasite' ? PARASITE_BASE_COLOR : BASE_BODY_COLOR);
+          e.bodyMat.emissive.setHex(0x000000);
+          if (e.type === 'mutant') {
+            e.headMat.color.copy(BASE_HEAD_COLOR);
+            e.headMat.emissive.setHex(0x000000);
+          }
+          e.flashZone = null;
+        }
+      }
+
+      if (e.state === 'MORTO') {
+        e.hpBarGroup.visible = false;
+        e.root.position.y = 0;
+        if (!e.looted) {
+          e.lootGroup.rotation.y += dt * 0.85;
+          const lootDist = e.lootGroup.position.distanceTo(playerPos);
+          const d = Math.min(dist, lootDist);
+          if (d <= INTERACT_DIST && d < bestDist) {
+            bestDist = d;
+            bestInteract = { type: 'loot', enemy: e, label: '[E] PEGAR MUNIÇÃO', css: 'loot' };
+          }
+        }
+        continue;
+      }
+
+      if (e.state === 'DERRUBADO') {
+        e.bodyPivot.rotation.x = THREE.MathUtils.lerp(e.bodyPivot.rotation.x, -Math.PI / 2, dt * 10);
+        e.bodyPivot.position.y = THREE.MathUtils.lerp(e.bodyPivot.position.y, 0.22, dt * 10);
+        e.downedTimer -= dt;
+        if (dist <= INTERACT_DIST && dist < bestDist) {
+          bestDist = dist;
+          bestInteract = { type: 'finish', enemy: e, label: '[E] FINALIZAR', css: 'finish' };
+        }
+        if (e.downedTimer <= 0) {
+          e.hp = ENEMY_REVIVE_HP;
+          e.state = 'PERSEGUINDO';
+          e.downedTimer = 0;
+          e.bodyPivot.rotation.x = 0;
+          e.bodyPivot.position.y = 0;
+        }
+        continue;
+      }
+
+      e.bodyPivot.rotation.x = THREE.MathUtils.lerp(e.bodyPivot.rotation.x, 0, dt * 12);
+      e.bodyPivot.position.y = THREE.MathUtils.lerp(e.bodyPivot.position.y, 0, dt * 12);
+
+      if (e.attackCooldown > 0) e.attackCooldown -= dt;
+      if (e.attackAnimTimer > 0) e.attackAnimTimer -= dt;
+
+      const isParasite = e.type === 'parasite';
+      const detectDist = isParasite ? PARASITE_DETECT_DIST : MUTANT_DETECT_DIST;
+      const patrolSpd = isParasite ? PARASITE_PATROL_SPEED : MUTANT_PATROL_SPEED;
+      const chaseSpd = isParasite ? PARASITE_CHASE_SPEED : MUTANT_CHASE_SPEED;
+      const atkRange = isParasite ? PARASITE_ATTACK_RANGE : MUTANT_ATTACK_RANGE;
+      const minDist = isParasite ? PARASITE_MIN_DIST : MUTANT_MIN_DIST;
+      const atkCd = isParasite ? PARASITE_ATTACK_COOLDOWN : MUTANT_ATTACK_COOLDOWN;
+      const atkDmg = Math.max(
+        1,
+        Math.round((isParasite ? PARASITE_ATTACK_DAMAGE : MUTANT_ATTACK_DAMAGE) * difficulty.dmgMult)
+      );
+      const radius = isParasite ? PARASITE_RADIUS : ENEMY_RADIUS;
+
+      if (e.state === 'PATRULHA') {
+        e.growlTimer = (e.growlTimer ?? 2 + Math.random() * 4) - dt;
+        if (e.growlTimer <= 0) {
+          e.growlTimer = 4 + Math.random() * 5;
+          onEnemySound?.('growl', e.type, dist);
+        }
+        tmpForward.set(-Math.sin(e.root.rotation.y), 0, -Math.cos(e.root.rotation.y));
+        let detected = dist <= 4.2;
+        if (!detected && dist <= detectDist && dist > 0.01) {
+          const dot = tmpForward.dot(tmpToPlayer.clone().divideScalar(dist));
+          if (dot > 0.3) detected = true;
+        }
+        if (detected) {
+          e.state = 'PERSEGUINDO';
+          if (!isParasite && !e.hissed) {
+            e.hissed = true;
+            onEnemySound?.('alert', e.type, dist);
+          }
+          if (isParasite && !e.hissed) {
+            e.hissed = true;
+            onParasiteAlert?.();
+          }
+        } else {
+          const wp = e.waypoints[e.waypointIndex];
+          const dx = wp.x - pos.x;
+          const dz = wp.z - pos.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 0.4) {
+            e.waypointIndex = (e.waypointIndex + 1) % e.waypoints.length;
+          } else {
+            const mx = dx / d;
+            const mz = dz / d;
+            pos.x += mx * patrolSpd * dt;
+            pos.z += mz * patrolSpd * dt;
+            resolveHorizontalCollision(pos, radius);
+            const targetYaw = Math.atan2(-mx, -mz);
+            let yDiff = targetYaw - e.root.rotation.y;
+            while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+            while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+            e.root.rotation.y += yDiff * Math.min(1, dt * 6);
+            e.walkCycle += dt * (isParasite ? 12 : 4.5);
+          }
+        }
+      }
+
+      if (e.state === 'PERSEGUINDO' || e.state === 'ATACANDO') {
+        // Keep enemy at least minDist away so it never sticks inside/under the player
+        if (dist < minDist) {
+          let awayX = dist > 0.001 ? -tmpToPlayer.x / dist : -Math.sin(e.root.rotation.y);
+          let awayZ = dist > 0.001 ? -tmpToPlayer.z / dist : -Math.cos(e.root.rotation.y);
+          if (Math.hypot(awayX, awayZ) < 0.001) {
+            awayX = 0;
+            awayZ = 1;
+          }
+          pos.x = playerPos.x + awayX * minDist;
+          pos.z = playerPos.z + awayZ * minDist;
+          resolveHorizontalCollision(pos, radius);
+        }
+
+        if (dist <= atkRange) {
+          e.state = 'ATACANDO';
+          if (e.attackCooldown <= 0 && !gameOver) {
+            e.attackCooldown = atkCd;
+            e.attackAnimTimer = 0.28;
+            onEnemySound?.('attack', e.type, dist);
+            onPlayerDamage?.(atkDmg);
+          }
+        } else {
+          e.state = 'PERSEGUINDO';
+          if (dist > minDist) {
+            const mx = tmpToPlayer.x / dist;
+            const mz = tmpToPlayer.z / dist;
+            pos.x += mx * chaseSpd * dt;
+            pos.z += mz * chaseSpd * dt;
+            resolveHorizontalCollision(pos, radius);
+            e.walkCycle += dt * (isParasite ? 18 : 8.2);
+          }
+        }
+
+        if (dist > 0.01) {
+          const targetYaw = Math.atan2(-tmpToPlayer.x, -tmpToPlayer.z);
+          let yDiff = targetYaw - e.root.rotation.y;
+          while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+          while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+          e.root.rotation.y += yDiff * Math.min(1, dt * 10);
+        }
+      }
+
+      // Limb animation
+      if (isParasite) {
+        const s = Math.sin(e.walkCycle) * 0.25;
+        e.bodyPivot.position.y = Math.abs(Math.sin(e.walkCycle)) * 0.04;
+        for (let i = 0; i < e.legs.length; i++) {
+          e.legs[i].rotation.x = i % 2 === 0 ? s : -s;
+        }
+      } else {
+        const swing = Math.sin(e.walkCycle) * 0.36;
+        e.leftLegPivot.rotation.x = swing;
+        e.rightLegPivot.rotation.x = -swing;
+        const lunge = e.attackAnimTimer > 0 ? Math.sin((e.attackAnimTimer / 0.28) * Math.PI) * 0.65 : 0;
+        e.leftArmPivot.rotation.x = 1.28 + lunge;
+        e.rightArmPivot.rotation.x = 1.22 + lunge;
+      }
+    }
+
+    return bestInteract;
+  }
+
+  function reset() {
+    for (const e of enemies) {
+      scene.remove(e.root);
+      scene.remove(e.lootGroup);
+      for (const m of e.hitMeshes) {
+        const idx = shootables.indexOf(m);
+        if (idx !== -1) shootables.splice(idx, 1);
+      }
+    }
+    enemies.length = 0;
+    for (const p of crushParticles) {
+      scene.remove(p.mesh);
+    }
+    crushParticles.length = 0;
+    nextId = 1;
+    spawnInitialEnemies();
+  }
+
+  function getDebugSnapshot() {
+    return enemies.map((e) => ({
+      id: e.id,
+      type: e.type,
+      state: e.state,
+      hp: Math.max(0, Math.round(e.hp)),
+      x: Number(e.root.position.x.toFixed(3)),
+      z: Number(e.root.position.z.toFixed(3)),
+      downedTimer: Number(Math.max(0, e.downedTimer).toFixed(2)),
+      looted: e.looted,
+    }));
+  }
+
+  function resolvePlayerEnemyCollision(playerPos) {
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (e.state !== 'PATRULHA' && e.state !== 'PERSEGUINDO' && e.state !== 'ATACANDO') {
+        continue;
+      }
+      const minDist = e.type === 'parasite' ? 0.9 : 0.95;
+      let dx = playerPos.x - e.root.position.x;
+      let dz = playerPos.z - e.root.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < minDist) {
+        if (dist > 0.0001) {
+          dx /= dist;
+          dz /= dist;
+        } else {
+          dx = 0;
+          dz = 1;
+        }
+        const push = minDist - dist;
+        playerPos.x += dx * push;
+        playerPos.z += dz * push;
+      }
+    }
+  }
+
+  return {
+    enemies,
+    setDifficulty,
+    resolvePlayerEnemyCollision,
+    getById,
+    killEnemy,
+    applyHit,
+    alertByGunshot,
+    spawnGeneratorAmbush,
+    spawnExtractionAmbush,
+    update,
+    reset,
+    getDebugSnapshot,
+  };
+}
