@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=20';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=20';
-import { createCharacterTexturePack } from './textures.js?v=20';
+import { AudioEngine } from './audio.js?v=21';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=21';
+import { createCharacterTexturePack } from './textures.js?v=21';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=20';
-import { createEnemyManager } from './enemies.js?v=20';
-import { createGamepadManager } from './gamepad.js?v=20';
+} from './puzzles.js?v=21';
+import { createEnemyManager } from './enemies.js?v=21';
+import { createGamepadManager } from './gamepad.js?v=21';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=20';
+} from './ui.js?v=21';
 
-const APP_VERSION = '17.1';
-const APP_BUILD = 20;
-console.log('[COLD CARGO] v17.1 — Otimizacao de Performance, FPS e Toggle de HUD');
+const APP_VERSION = '17.2';
+const APP_BUILD = 21;
+console.log('[COLD CARGO] v17.2 — Fix hiperextensao da coluna do jogador');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -453,6 +453,15 @@ function stepSpringValue(obj, posKey, velKey, target, stiffness, damping, dt, cl
   const nextPos = THREE.MathUtils.clamp(pos + nextVel * dt, -clampAbs, clampAbs);
   obj[velKey] = nextVel;
   obj[posKey] = nextPos;
+}
+
+function resetPlayerRigToRest(rig) {
+  if (!rig || !rig.entries) return;
+  for (let i = 0; i < rig.entries.length; i++) {
+    const entry = rig.entries[i];
+    entry.bone.quaternion.copy(entry.restQuat);
+    entry.bone.position.copy(entry.restPos);
+  }
 }
 
 function applyPlayerIdlePose(rig) {
@@ -1007,7 +1016,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=20`,
+        `${path}?v=21`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -1021,7 +1030,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=20')
+    fetch('./assets/models/manifest.json?v=21')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1619,7 +1628,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v17.1',
+    version: 'v17.2',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -2202,11 +2211,6 @@ function resetGame() {
   shipMap.resetDoorsAndVisuals();
   shipMap.interactables.safe.ledMat.color.setHex(0xff9f1c);
   buildPickups();
-try {
-  renderer.compile(scene, camera);
-} catch {
-  // Ignore shader pre-warm failures on restricted contexts
-}
   enemyManager.setDifficulty(difficultyPreset);
   enemyManager.reset();
   ui.closeModals();
@@ -2234,6 +2238,10 @@ try {
     lastMoveF = 0;
     lastMoveR = 0;
     if (playerActions.idle) setPlayerAnimState('idle');
+  }
+  if (playerRig && playerRig.hasBones) {
+    resetPlayerRigToRest(playerRig);
+    applyPlayerIdlePose(playerRig);
   }
   ui.updateStartRecord?.(records);
 }
@@ -3525,9 +3533,9 @@ function animate(now) {
   const targetBank = THREE.MathUtils.clamp(-lastMoveR * (sprinting ? 0.11 : 0.07) - yawRate * 0.025, -0.16, 0.16);
   bodyBankRoll = THREE.MathUtils.lerp(bodyBankRoll, targetBank, Math.min(1, animDt * 9));
 
-  stepSpringValue(playerHitSpring, 'pitch', 'vPitch', 0, 115, 13.5, animDt, 0.65);
-  stepSpringValue(playerHitSpring, 'roll', 'vRoll', 0, 105, 12.5, animDt, 0.5);
-  stepSpringValue(playerHitSpring, 'headPitch', 'vHeadPitch', 0, 130, 14.0, animDt, 0.65);
+  stepSpringValue(playerHitSpring, 'pitch', 'vPitch', 0, 115, 13.5, animDt, 0.18);
+  stepSpringValue(playerHitSpring, 'roll', 'vRoll', 0, 105, 12.5, animDt, 0.16);
+  stepSpringValue(playerHitSpring, 'headPitch', 'vHeadPitch', 0, 130, 14.0, animDt, 0.22);
 
   const targetAnimSpeed = dodgeTimer > 0 ? 2.2 : moving ? (sprinting ? 1.35 : isAiming ? 0.55 : 0.9) : 0;
   playerAnimSpeed = THREE.MathUtils.lerp(playerAnimSpeed, targetAnimSpeed, Math.min(1, animDt * 12));
@@ -3580,36 +3588,40 @@ function animate(now) {
       : 'idle';
 
     if (playerMixer && Object.keys(playerActions).length > 0) {
+      // Reset every bone to rest pose BEFORE mixer update so untracked bones (like spine1) NEVER accumulate rotations!
+      resetPlayerRigToRest(playerRig);
       setPlayerAnimState(desiredClip);
       playerMixer.update(animDt);
       // Lock horizontal hips position so root motion NEVER desyncs player collider
       if (playerRig.hips) {
-        playerRig.hips.bone.position.x = playerRig.hips.restPos.x + weightShift;
-        playerRig.hips.bone.position.z = playerRig.hips.restPos.z;
-        playerRig.hips.bone.position.y += Math.sin(shipTime * breathRate) * 0.008 * idleFactor;
+        const baseHipsY = playerRig.hips.bone.position.y;
+        playerRig.hips.bone.position.set(
+          playerRig.hips.restPos.x + weightShift,
+          baseHipsY + Math.sin(shipTime * breathRate) * 0.008 * idleFactor,
+          playerRig.hips.restPos.z
+        );
       }
-      // Additive organic layer: breathing, waist twist, banking, micro head motion & hit spring
-      addPlayerBoneOffsets(playerRig.hips, 0, -torsoTwistYaw * 0.15, bodyBankRoll * 0.5 + weightShift * 1.4);
-      addPlayerBoneOffsets(playerRig.spine, breath * 0.55 + playerHitSpring.pitch * 0.5, torsoTwistYaw * 0.35, bodyBankRoll * 0.45 + playerHitSpring.roll * 0.5);
-      addPlayerBoneOffsets(playerRig.spine1, breath * 0.45 + playerHitSpring.pitch * 0.35, torsoTwistYaw * 0.32, bodyBankRoll * 0.35 + playerHitSpring.roll * 0.35);
-      addPlayerBoneOffsets(playerRig.spine2, breath * 0.35 + playerHitSpring.pitch * 0.2, torsoTwistYaw * 0.25, playerHitSpring.roll * 0.2);
-      addPlayerBoneOffsets(
-        playerRig.neck,
-        -pitch * 0.18 + headIdlePitch * 0.4 * idleFactor + playerHitSpring.headPitch * 0.4,
-        torsoTwistYaw * 0.22 + headIdleYaw * 0.45 * idleFactor,
-        0
-      );
-      addPlayerBoneOffsets(
-        playerRig.head,
-        -pitch * 0.26 + headIdlePitch * 0.6 * idleFactor + playerHitSpring.headPitch * 0.65,
-        torsoTwistYaw * 0.3 + headIdleYaw * 0.65 * idleFactor,
-        -bodyBankRoll * 0.25
-      );
+      // Rigidly clamped additive organic layer (total spine pitch <= ±0.25 rad)
+      const spPitch = THREE.MathUtils.clamp(breath * 0.45 + playerHitSpring.pitch * 0.45, -0.10, 0.10);
+      const sp1Pitch = THREE.MathUtils.clamp(breath * 0.35 + playerHitSpring.pitch * 0.32, -0.08, 0.08);
+      const sp2Pitch = THREE.MathUtils.clamp(breath * 0.25 + playerHitSpring.pitch * 0.20, -0.07, 0.07);
+      const neckPitch = THREE.MathUtils.clamp(-pitch * 0.18 + headIdlePitch * 0.4 * idleFactor + playerHitSpring.headPitch * 0.4, -0.22, 0.22);
+      const neckYaw = THREE.MathUtils.clamp(torsoTwistYaw * 0.22 + headIdleYaw * 0.45 * idleFactor, -0.35, 0.35);
+      const headPitchOff = THREE.MathUtils.clamp(-pitch * 0.26 + headIdlePitch * 0.6 * idleFactor + playerHitSpring.headPitch * 0.65, -0.22, 0.22);
+      const headYawOff = THREE.MathUtils.clamp(torsoTwistYaw * 0.3 + headIdleYaw * 0.65 * idleFactor, -0.35, 0.35);
+      const shBreath = THREE.MathUtils.clamp(breath, -0.06, 0.06);
+
+      addPlayerBoneOffsets(playerRig.hips, 0, -torsoTwistYaw * 0.15, THREE.MathUtils.clamp(bodyBankRoll * 0.5 + weightShift * 1.4, -0.16, 0.16));
+      addPlayerBoneOffsets(playerRig.spine, spPitch, torsoTwistYaw * 0.35, THREE.MathUtils.clamp(bodyBankRoll * 0.45 + playerHitSpring.roll * 0.5, -0.14, 0.14));
+      addPlayerBoneOffsets(playerRig.spine1, sp1Pitch, torsoTwistYaw * 0.32, THREE.MathUtils.clamp(bodyBankRoll * 0.35 + playerHitSpring.roll * 0.35, -0.12, 0.12));
+      addPlayerBoneOffsets(playerRig.spine2, sp2Pitch, torsoTwistYaw * 0.25, THREE.MathUtils.clamp(playerHitSpring.roll * 0.2, -0.10, 0.10));
+      addPlayerBoneOffsets(playerRig.neck, neckPitch, neckYaw, 0);
+      addPlayerBoneOffsets(playerRig.head, headPitchOff, headYawOff, THREE.MathUtils.clamp(-bodyBankRoll * 0.25, -0.1, 0.1));
       // Weapon-class arm pose (preserves all 6 weapons & RightHand mount) + subtle idle breathing phase
       const armSwing = Math.sin(walkCycle) * (0.08 + 0.36 * playerAnimSpeed) + idleArmPhase;
       applyWeaponArmPose(playerRig, weaponPoseClass, isAiming, armSwing, slashSin);
-      addPlayerBoneOffsets(playerRig.leftShoulder, breath * 0.45, 0, 0);
-      addPlayerBoneOffsets(playerRig.rightShoulder, breath * 0.38, 0, 0);
+      addPlayerBoneOffsets(playerRig.leftShoulder, shBreath * 0.45, 0, 0);
+      addPlayerBoneOffsets(playerRig.rightShoulder, shBreath * 0.38, 0, 0);
       addPlayerBoneOffsets(playerRig.leftHand, idleArmPhase * 0.8, 0, 0);
     } else {
       // Automatic procedural fallback with full UpLeg -> Leg -> Foot chain
@@ -3620,7 +3632,7 @@ function animate(now) {
           playerRig.hips.restPos.y + bounce,
           playerRig.hips.restPos.z
         );
-        setPlayerBoneOffsets(playerRig.hips, 0, -torsoTwistYaw * 0.15, bodyBankRoll * 0.5 + weightShift * 1.4);
+        setPlayerBoneOffsets(playerRig.hips, 0, -torsoTwistYaw * 0.15, THREE.MathUtils.clamp(bodyBankRoll * 0.5 + weightShift * 1.4, -0.16, 0.16));
       }
       const strideL = Math.sin(walkCycle) * (0.03 + 0.56 * playerAnimSpeed);
       const strideR = Math.sin(walkCycle + Math.PI) * (0.03 + 0.56 * playerAnimSpeed);
@@ -3635,28 +3647,27 @@ function animate(now) {
       setPlayerBoneOffsets(playerRig.leftFoot, footL, 0, 0);
       setPlayerBoneOffsets(playerRig.rightFoot, footR, 0, 0);
 
-      const lean = dodgeTimer > 0 ? -0.24 : sprinting ? -0.14 : isAiming ? -0.06 : -0.02;
+      const lean = dodgeTimer > 0 ? -0.10 : sprinting ? -0.07 : isAiming ? -0.04 : -0.02;
       const walkTwist = Math.sin(walkCycle) * 0.08 * playerAnimSpeed;
-      setPlayerBoneOffsets(playerRig.spine, lean + breath * 0.55 + playerHitSpring.pitch * 0.5, walkTwist + torsoTwistYaw * 0.35, bodyBankRoll * 0.45 + playerHitSpring.roll * 0.5);
-      setPlayerBoneOffsets(playerRig.spine1, lean * 0.5 + breath * 0.45 + playerHitSpring.pitch * 0.35, walkTwist * 0.5 + torsoTwistYaw * 0.32, bodyBankRoll * 0.35 + playerHitSpring.roll * 0.35);
-      setPlayerBoneOffsets(playerRig.spine2, lean * 0.25 + breath * 0.35 + playerHitSpring.pitch * 0.2, torsoTwistYaw * 0.25, playerHitSpring.roll * 0.2);
-      setPlayerBoneOffsets(
-        playerRig.neck,
-        -lean * 0.15 - pitch * 0.18 + headIdlePitch * 0.4 * idleFactor + playerHitSpring.headPitch * 0.4,
-        torsoTwistYaw * 0.22 + headIdleYaw * 0.45 * idleFactor,
-        0
-      );
-      setPlayerBoneOffsets(
-        playerRig.head,
-        -lean * 0.25 - pitch * 0.26 + headIdlePitch * 0.6 * idleFactor + playerHitSpring.headPitch * 0.65,
-        torsoTwistYaw * 0.3 + headIdleYaw * 0.65 * idleFactor,
-        -bodyBankRoll * 0.25
-      );
+      const spPitch = THREE.MathUtils.clamp(lean + breath * 0.45 + playerHitSpring.pitch * 0.45, -0.10, 0.10);
+      const sp1Pitch = THREE.MathUtils.clamp(lean * 0.5 + breath * 0.35 + playerHitSpring.pitch * 0.32, -0.08, 0.08);
+      const sp2Pitch = THREE.MathUtils.clamp(lean * 0.25 + breath * 0.25 + playerHitSpring.pitch * 0.20, -0.07, 0.07);
+      const neckPitch = THREE.MathUtils.clamp(-lean * 0.15 - pitch * 0.18 + headIdlePitch * 0.4 * idleFactor + playerHitSpring.headPitch * 0.4, -0.22, 0.22);
+      const neckYaw = THREE.MathUtils.clamp(torsoTwistYaw * 0.22 + headIdleYaw * 0.45 * idleFactor, -0.35, 0.35);
+      const headPitchOff = THREE.MathUtils.clamp(-lean * 0.25 - pitch * 0.26 + headIdlePitch * 0.6 * idleFactor + playerHitSpring.headPitch * 0.65, -0.22, 0.22);
+      const headYawOff = THREE.MathUtils.clamp(torsoTwistYaw * 0.3 + headIdleYaw * 0.65 * idleFactor, -0.35, 0.35);
+      const shBreath = THREE.MathUtils.clamp(breath, -0.06, 0.06);
+
+      setPlayerBoneOffsets(playerRig.spine, spPitch, walkTwist + torsoTwistYaw * 0.35, THREE.MathUtils.clamp(bodyBankRoll * 0.45 + playerHitSpring.roll * 0.5, -0.14, 0.14));
+      setPlayerBoneOffsets(playerRig.spine1, sp1Pitch, walkTwist * 0.5 + torsoTwistYaw * 0.32, THREE.MathUtils.clamp(bodyBankRoll * 0.35 + playerHitSpring.roll * 0.35, -0.12, 0.12));
+      setPlayerBoneOffsets(playerRig.spine2, sp2Pitch, torsoTwistYaw * 0.25, THREE.MathUtils.clamp(playerHitSpring.roll * 0.2, -0.10, 0.10));
+      setPlayerBoneOffsets(playerRig.neck, neckPitch, neckYaw, 0);
+      setPlayerBoneOffsets(playerRig.head, headPitchOff, headYawOff, THREE.MathUtils.clamp(-bodyBankRoll * 0.25, -0.1, 0.1));
 
       const armSwing = Math.sin(walkCycle) * (0.06 + 0.38 * playerAnimSpeed) + idleArmPhase;
       applyWeaponArmPose(playerRig, weaponPoseClass, isAiming, armSwing, slashSin);
-      addPlayerBoneOffsets(playerRig.leftShoulder, breath * 0.45, 0, 0);
-      addPlayerBoneOffsets(playerRig.rightShoulder, breath * 0.38, 0, 0);
+      addPlayerBoneOffsets(playerRig.leftShoulder, shBreath * 0.45, 0, 0);
+      addPlayerBoneOffsets(playerRig.rightShoulder, shBreath * 0.38, 0, 0);
       addPlayerBoneOffsets(playerRig.leftHand, idleArmPhase * 0.8, 0, 0);
     }
   }
@@ -4202,6 +4213,9 @@ Object.defineProperty(window, '__COLD_CARGO__', {
           : null,
         torsoTwist: Number(torsoTwistYaw.toFixed(4)),
         hitSpringPitch: Number(playerHitSpring.pitch.toFixed(4)),
+        spineAngleRad: playerRig?.spine ? Number(playerRig.spine.bone.quaternion.angleTo(playerRig.spine.restQuat).toFixed(4)) : 0,
+        spine1AngleRad: playerRig?.spine1 ? Number(playerRig.spine1.bone.quaternion.angleTo(playerRig.spine1.restQuat).toFixed(4)) : 0,
+        spine2AngleRad: playerRig?.spine2 ? Number(playerRig.spine2.bone.quaternion.angleTo(playerRig.spine2.restQuat).toFixed(4)) : 0,
       },
       playerAnim: {
         activeState: playerAnimState || 'procedural',
@@ -4254,6 +4268,12 @@ Object.defineProperty(window, '__COLD_CARGO__', {
         applyGraphicsSettings();
         ui.syncSettingsUI?.(audio.getSettings(), graphicsSettings);
       };
+      snapshot.setAimState = (aiming, nextPitch = null) => {
+        mouseAiming = Boolean(aiming);
+        isAiming = mouseAiming || gamepadAiming;
+        if (Number.isFinite(nextPitch)) pitch = THREE.MathUtils.clamp(nextPitch, -0.78, 0.72);
+      };
+      snapshot.fireOnce = () => fireWeapon();
     }
     return snapshot;
   },
