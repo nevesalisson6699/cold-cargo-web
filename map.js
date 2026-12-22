@@ -4,8 +4,8 @@
 // Level 2 (Y=8.4): Captain's Bridge / Passadiço (Panoramic windows, Helm, Console, Distress Radio)
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { WORLD_OBJECT_SPECS } from './puzzles.js?v=17';
-import { createTexturePack } from './textures.js?v=17';
+import { WORLD_OBJECT_SPECS } from './puzzles.js?v=18';
+import { createTexturePack } from './textures.js?v=18';
 
 export const MAP_BOUNDS = { minX: -22, maxX: 22, minZ: -64, maxZ: 34 };
 export const LEVEL_HEIGHTS = [0.0, 4.2, 8.4];
@@ -39,6 +39,14 @@ export function isIndoorsAt(x, z, y = 0) {
   return false;
 }
 
+export function getEnvironmentalZone(x, z, y = 0) {
+  if (y < 2.2) {
+    if (x >= -22 && x <= -4 && z >= -48 && z <= -32) return 'freezer';
+    if (x >= 2.2 && x <= 22 && z >= -52 && z <= -32) return 'machinery';
+  }
+  return null;
+}
+
 export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAnisotropy = 4 }) {
   const colliders = [];
   const floors = [];
@@ -48,6 +56,8 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   const emergencyBulbs = [];
   const flickerBeacons = [];
   const smokePuffs = [];
+  const coldMistPuffs = [];
+  const steamVents = [];
   const interactables = {};
 
   const STORM_BG_COLOR = new THREE.Color(0x07101c);
@@ -310,6 +320,49 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x6ea8c9, transparent: true, opacity: 0.24, roughness: 0.1, metalness: 0.8, side: THREE.DoubleSide });
   const screenCyanMat = new THREE.MeshBasicMaterial({ color: 0x2ec4e8 });
   const screenGreenMat = new THREE.MeshBasicMaterial({ color: 0x38d964 });
+
+  // Câmara Frigorífica cached frosty materials (reusing 512px textures with icy tint)
+  const freezerFloorMat = new THREE.MeshStandardMaterial({
+    color: 0x6fa6c7,
+    map: texPack.cloneRepeat(texPack.interiorFloor.map, 5, 5),
+    bumpMap: texPack.cloneRepeat(texPack.interiorFloor.bumpMap, 5, 5),
+    bumpScale: 0.045,
+    roughnessMap: texPack.cloneRepeat(texPack.interiorFloor.roughnessMap, 5, 5),
+    roughness: 0.62,
+    metalness: 0.42,
+  });
+  const freezerWallMat = new THREE.MeshStandardMaterial({
+    color: 0x6b95b3,
+    map: texPack.cloneRepeat(texPack.metalWall.map, 4, 1),
+    bumpMap: texPack.cloneRepeat(texPack.metalWall.bumpMap, 4, 1),
+    bumpScale: 0.05,
+    roughnessMap: texPack.cloneRepeat(texPack.metalWall.roughnessMap, 4, 1),
+    roughness: 0.86,
+    metalness: 0.28,
+  });
+  const freezerCeilingMat = new THREE.MeshStandardMaterial({ color: 0x263846, roughness: 0.9, metalness: 0.2 });
+  const freezerRackMat = new THREE.MeshStandardMaterial({ color: 0x5c768a, map: texPack.metalWall.map, roughness: 0.68, metalness: 0.55 });
+  const freezerBoxMat = new THREE.MeshStandardMaterial({
+    color: 0x7b96a8,
+    map: texPack.crate.map,
+    bumpMap: texPack.crate.bumpMap,
+    bumpScale: 0.04,
+    roughness: 0.82,
+    metalness: 0.14,
+  });
+
+  // Soft radial mist texture for low cold fog & steam puffs
+  const mistCanvas = document.createElement('canvas');
+  mistCanvas.width = 128;
+  mistCanvas.height = 128;
+  const mistCtx = mistCanvas.getContext('2d');
+  const mistGrad = mistCtx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  mistGrad.addColorStop(0, 'rgba(210,238,255,0.85)');
+  mistGrad.addColorStop(0.5, 'rgba(170,218,250,0.38)');
+  mistGrad.addColorStop(1, 'rgba(150,205,245,0)');
+  mistCtx.fillStyle = mistGrad;
+  mistCtx.fillRect(0, 0, 128, 128);
+  const mistTex = new THREE.CanvasTexture(mistCanvas);
 
   // Helpers (with proportional UV repeats so long corridors & wide slabs stay crisp)
   function addFloor(cx, cz, w, d, y = 0, mat = interiorFloorMat, registerZone = true) {
@@ -785,8 +838,20 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   addWall(17, -12, 10, H0, 0.4, 0, rustWallMat, true);
   addWall(-22, -22, 0.4, H0, 20, 0, rustWallMat, true);
   addWall(22, -22, 0.4, H0, 20, 0, rustWallMat, true);
-  addWall(-12.1, -32, 19.8, H0, 0.4, 0, rustWallMat, true);
-  addWall(12.1, -32, 19.8, H0, 0.4, 0, rustWallMat, true);
+  // North bulkhead z = -32 with doorways to Câmara Frigorífica (x=-12) and Casa de Máquinas (x=6.5)
+  addWall(-17.6, -32, 8.8, H0, 0.4, 0, rustWallMat, true);
+  addWall(-6.5, -32, 8.6, H0, 0.4, 0, rustWallMat, true);
+  addWall(-12.0, -32, 2.4, 0.7, 0.4, 2.9, rustWallMat, false);
+  addInteractiveDoor({ id: 'door_freezer', x: -12.0, y: 0, z: -32, orientation: 'NS', width: 2.4, height: 2.9, initiallyLocked: false, initiallyOpen: false, label: 'CÂMARA FRIGORÍFICA' });
+  addSign('CÂMARA FRIGORÍFICA', -12.0, 3.22, -31.76, 0, '#9be3ff', 'rgba(8,26,42,0.95)');
+  addSign('PORÃO DE CARGA', -12.0, 3.22, -32.24, Math.PI, '#9fc4e8');
+
+  addWall(3.75, -32, 3.1, H0, 0.4, 0, rustWallMat, true);
+  addWall(14.85, -32, 14.3, H0, 0.4, 0, rustWallMat, true);
+  addWall(6.5, -32, 2.4, 0.7, 0.4, 2.9, rustWallMat, false);
+  addInteractiveDoor({ id: 'door_machinery', x: 6.5, y: 0, z: -32, orientation: 'NS', width: 2.4, height: 2.9, initiallyLocked: false, initiallyOpen: false, label: 'CASA DE MÁQUINAS' });
+  addSign('CASA DE MÁQUINAS', 6.5, 3.22, -31.76, 0, '#ffae66', 'rgba(38,14,8,0.95)');
+  addSign('PRAÇA DE MÁQUINAS', 6.5, 3.22, -32.24, Math.PI, '#ff9f66');
 
   // Room Divider Walls along Z (separating Infirmary / Cabins / Hold / Engine)
   addWall(-7.1, 4, 9.8, H0, 0.3, 0, rustWallMat, true);
@@ -906,6 +971,181 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   addProp(new THREE.TorusGeometry(0.32, 0.05, 6, 12), hazardMat, 13.7, 1.5, -22, 0, Math.PI / 2);
   addEmergencyLight(10, 3.35, -18, true, 18);
   addEmergencyLight(15, 3.35, -28, true, 18);
+
+  // --- Câmara Frigorífica (Nível 0: x -22..-4, z -48..-32, Y=0) ---
+  addFloor(-13, -40, 18, 16, 0, freezerFloorMat, true);
+  addWall(-13, -40, 18.4, 0.35, 16.4, H0 - 0.1, freezerCeilingMat, false);
+  addWall(-22, -40, 0.4, H0, 16, 0, freezerWallMat, true);
+  addWall(-13, -48, 18, H0, 0.4, 0, freezerWallMat, true);
+  addWall(-4, -33.9, 0.4, H0, 3.8, 0, freezerWallMat, true);
+  addWall(-4, -43.1, 0.4, H0, 9.8, 0, freezerWallMat, true);
+  addWall(-4, -37, 0.4, 0.7, 2.4, 2.9, freezerWallMat, false);
+
+  const freezerLight = new THREE.PointLight(0x7cc8ff, 14, 22, 1.4);
+  freezerLight.position.set(-13, 3.2, -40);
+  scene.add(freezerLight);
+  addProp(new THREE.BoxGeometry(2.0, 0.08, 0.2), cryoGlowMat, -16, 3.42, -40);
+  addProp(new THREE.BoxGeometry(2.0, 0.08, 0.2), cryoGlowMat, -10, 3.42, -40);
+
+  // Evaporator cooling unit on North wall w/ pipes grounded to floor
+  addProp(new THREE.BoxGeometry(4.2, 1.1, 0.8), darkMetalMat, -13, 2.7, -47.45);
+  addProp(new THREE.BoxGeometry(3.6, 0.65, 0.12), ductMat, -13, 2.7, -47.02);
+  addPipe(-14.6, 1.35, -47.45, 2.7, 0.12, 'y', cryoRingMat);
+  addPipe(-11.4, 1.35, -47.45, 2.7, 0.12, 'y', cryoRingMat);
+
+  // Low floor cold mist planes (recycled & animated gently)
+  const coldMistGeo = new THREE.PlaneGeometry(4.2, 4.2);
+  for (let i = 0; i < 12; i++) {
+    const mMat = new THREE.MeshBasicMaterial({
+      color: 0x9ad6ff,
+      map: mistTex,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+    });
+    const bx = -20.0 + (i % 4) * 4.6 + (Math.random() - 0.5) * 0.8;
+    const bz = -45.5 + Math.floor(i / 4) * 5.2 + (Math.random() - 0.5) * 0.8;
+    const by = 0.12 + (i % 3) * 0.09;
+    const mist = new THREE.Mesh(coldMistGeo, mMat);
+    mist.rotation.x = -Math.PI / 2;
+    mist.position.set(bx, by, bz);
+    scene.add(mist);
+    coldMistPuffs.push({ mesh: mist, baseX: bx, baseZ: bz, baseY: by, phase: i * 0.9 });
+  }
+
+  // Metal freezer racks w/ cryogenic boxes & colliders
+  function addFreezerRack(x, z, lenZ) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const rw = 1.04;
+    for (const px of [-rw / 2 + 0.05, rw / 2 - 0.05]) {
+      for (const pz of [-lenZ / 2 + 0.08, lenZ / 2 - 0.08]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.35, 0.08), freezerRackMat);
+        post.position.set(px, 1.175, pz);
+        g.add(post);
+      }
+    }
+    for (const sy of [0.55, 1.30, 2.05]) {
+      const shelf = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.06, lenZ), freezerRackMat);
+      shelf.position.y = sy;
+      shelf.castShadow = true;
+      shelf.receiveShadow = true;
+      g.add(shelf);
+    }
+    const slots = Math.max(2, Math.floor(lenZ / 1.45));
+    for (let i = 0; i < slots; i++) {
+      const oz = (i / (slots - 1) - 0.5) * (lenZ - 1.15);
+      const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.48, 0.82), freezerBoxMat);
+      b1.position.set(0, 0.58 + 0.24, oz);
+      b1.castShadow = true;
+      g.add(b1);
+      if (i % 2 === 0) {
+        const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.44, 0.72), freezerBoxMat);
+        b2.position.set(0, 1.33 + 0.22, oz * 0.92);
+        b2.castShadow = true;
+        g.add(b2);
+      }
+    }
+    scene.add(g);
+    addBoxCollider(x, z, 1.1, lenZ, -0.2, 2.6);
+  }
+  addFreezerRack(-18.5, -40.5, 6.0);
+  addFreezerRack(-13.0, -40.5, 6.0);
+  addFreezerRack(-7.5, -41.5, 5.2);
+  addCrate(-20.4, 0, -46.2, 1.4, 1.0, 1.4, true);
+  addCrate(-5.6, 0, -46.2, 1.4, 1.1, 1.4, true);
+  addCrate(-15.8, 0, -34.2, 1.2, 0.9, 1.2, true);
+  addHazardStrip(-12.0, 0, -33.2, 2.6, 0.7);
+
+  // --- Passagem de Atalho em Loop (x: -4..2.2, z: -39..-35, Y=0) ---
+  addFloor(-0.9, -37, 6.2, 4.0, 0, interiorFloorMat, true);
+  addWall(-0.9, -37, 6.4, 0.35, 4.4, H0 - 0.1, ceilingMat, false);
+  addWall(-0.9, -35, 6.2, H0, 0.35, 0, rustWallMat, true);
+  addWall(-0.9, -39, 6.2, H0, 0.35, 0, rustWallMat, true);
+  addFluorTube(-0.9, 3.38, -37, 1.6, 'x');
+  const shortcutDoor = addInteractiveDoor({
+    id: 'door_machinery_shortcut',
+    x: 2.2,
+    y: 0,
+    z: -37,
+    orientation: 'EW',
+    width: 2.4,
+    height: 2.9,
+    initiallyLocked: true,
+    initiallyOpen: false,
+    label: 'ATALHO (FRIGORÍFICA / CORREDOR)',
+  });
+  shortcutDoor.unlockFromSide = 'east';
+  addSign('ATALHO: SAÍDA', 2.46, 3.22, -37, Math.PI / 2, '#38d964');
+  addSign('TRANCADA POR DENTRO', 1.94, 3.22, -37, -Math.PI / 2, '#ff6b6b');
+
+  // --- Casa de Máquinas (Nível 0: x 2.2..22, z -52..-32, Y=0) ---
+  addFloor(12.1, -42, 19.8, 20, 0, interiorFloorMat, true);
+  addWall(12.1, -42, 20.2, 0.35, 20.4, H0 - 0.1, ceilingMat, false);
+  addWall(22, -42, 0.4, H0, 20, 0, rustWallMat, true);
+  addWall(12.1, -52, 19.8, H0, 0.4, 0, rustWallMat, true);
+  addWall(2.2, -33.9, 0.4, H0, 3.8, 0, rustWallMat, true);
+  addWall(2.2, -45.1, 0.4, H0, 13.8, 0, rustWallMat, true);
+  addWall(2.2, -37, 0.4, 0.7, 2.4, 2.9, rustWallMat, false);
+
+  // Central Turbine Block + Walkway Rails & Hazard Strips
+  addProp(new THREE.BoxGeometry(6.2, 0.28, 7.0), darkMetalMat, 12.1, 0.14, -42.0);
+  addBoxCollider(12.1, -42.0, 6.4, 7.2, -0.2, 3.3);
+  for (const tx of [10.5, 13.7]) {
+    addProp(new THREE.CylinderGeometry(1.1, 1.1, 5.4, 14), steelMat, tx, 1.45, -42.0, Math.PI / 2);
+    for (const tz of [-43.8, -42.0, -40.2]) {
+      addProp(new THREE.TorusGeometry(1.16, 0.12, 8, 18), cryoRingMat, tx, 1.45, tz);
+      addProp(new THREE.BoxGeometry(1.4, 0.55, 0.36), darkMetalMat, tx, 0.55, tz);
+    }
+    addPipe(tx, 2.75, -44.2, 1.4, 0.22, 'y', rustPipeMat);
+    addPipe(tx, 2.75, -39.8, 1.4, 0.22, 'y', rustPipeMat);
+  }
+  addPipe(12.1, 3.25, -42.0, 18.0, 0.22, 'x', rustPipeMat);
+  addPipe(12.1, 3.25, -46.5, 16.0, 0.16, 'x', pipeMat);
+  buildWireRailing(8.6, -45.9, 8.6, -38.1, 0, false);
+  buildWireRailing(15.6, -45.9, 15.6, -38.1, 0, false);
+  buildWireRailing(8.6, -38.1, 15.6, -38.1, 0, false);
+  buildWireRailing(8.6, -45.9, 15.6, -45.9, 0, false);
+  addHazardStrip(12.1, 0, -37.2, 8.0, 0.65);
+  addHazardStrip(12.1, 0, -46.8, 8.0, 0.65);
+  addHazardStrip(7.8, 0, -42.0, 0.65, 8.4);
+  addHazardStrip(16.4, 0, -42.0, 0.65, 8.4);
+
+  // Warm Amber / Red Emergency Lighting contrasting with Freezer
+  const machLightA = new THREE.PointLight(0xff7a2f, 16, 22, 1.4);
+  machLightA.position.set(7.5, 3.2, -39);
+  scene.add(machLightA);
+  const machLightB = new THREE.PointLight(0xd93a2b, 15, 22, 1.4);
+  machLightB.position.set(16.5, 3.2, -46);
+  scene.add(machLightB);
+  addFlickerBeacon(6.5, 3.25, -34, 0xff7a2f, 0.4, 2.8);
+  addFlickerBeacon(17.5, 3.25, -40, 0xd93a2b, 1.9, 3.6);
+  addFlickerBeacon(12.1, 3.25, -49.5, 0xff7a2f, 3.1, 2.4);
+
+  // 2 Periodic Steam Vents inside Casa de Máquinas
+  const steamGeo = new THREE.SphereGeometry(0.32, 7, 7);
+  function addSteamVent(x, y, z, dirX, dirZ, length, period, activeDur, phase) {
+    addPipe(x - dirX * 0.28, y, z - dirZ * 0.28, 0.56, 0.14, Math.abs(dirX) > 0.5 ? 'x' : 'z', rustPipeMat);
+    addProp(new THREE.TorusGeometry(0.18, 0.04, 6, 12), hazardMat, x, y, z, 0, Math.abs(dirX) > 0.5 ? Math.PI / 2 : 0);
+    const puffs = [];
+    for (let i = 0; i < 8; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xe2eef7,
+        map: mistTex,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const m = new THREE.Mesh(steamGeo, mat);
+      m.visible = false;
+      m.position.set(x, y, z);
+      scene.add(m);
+      puffs.push({ mesh: m, mat, frac: i / 8 });
+    }
+    steamVents.push({ x, y, z, dirX, dirZ, length, period, activeDur, phase, puffs });
+  }
+  addSteamVent(21.5, 1.25, -40.0, -1, 0, 3.6, 5.4, 2.2, 0);
+  addSteamVent(8.8, 1.25, -44.0, -1, 0, 3.4, 5.4, 2.2, 2.7);
 
   // Staircases 0 -> 1
   addStaircase({ x: 0, width: 3.8, zStart: -22, yStart: 0, zEnd: -32, yEnd: 4.2 }); // North interior hatch stair
@@ -1085,6 +1325,18 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
           // Cabines (Level 0, Y=0)
           placeGlbProp('Metal_cabinet_2', -10.6, 0, -5.4, 1.85, Math.PI / 2);
           placeGlbProp('Metal_cabinet_1', 10.6, 0, -5.4, 1.85, -Math.PI / 2);
+
+          // Câmara Frigorífica (Level 0, Y=0)
+          placeGlbProp('Barrel_3', -20.5, 0, -34.0, 1.05, 0.4);
+          placeGlbProp('Box_wide_wood', -10.2, 0, -46.8, 0.95, 0);
+
+          // Casa de Máquinas (Level 0, Y=0 — grounded via Box3.min.y)
+          placeGlbProp('Generator', 19.6, 0, -48.5, 2.3, -Math.PI / 2);
+          placeGlbProp('Liquid_reservoir_1', 19.8, 0, -35.8, 2.6, 0);
+          placeGlbProp('Metal_cabinet_1', 4.0, 0, -50.6, 2.0, 0);
+          placeGlbProp('Barrel_1', 19.8, 0, -42.5, 1.05, 0.2);
+          placeGlbProp('Barrel_2', 20.4, 0, -43.6, 1.05, 1.4);
+          placeGlbProp('Ventilation_2', 19.6, 0, -45.2, 1.35, -Math.PI / 2);
 
           // Convés Superior & Proa (Level 1, Y=4.2)
           placeGlbProp('Liquid_reservoir_1', 15.5, Y1, 6.0, 3.2, 0);
@@ -1298,6 +1550,42 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
       s.mesh.scale.setScalar(0.8 + t * 1.6);
     }
 
+    // Gentle low mist animation inside Câmara Frigorífica
+    for (let i = 0; i < coldMistPuffs.length; i++) {
+      const m = coldMistPuffs[i];
+      m.mesh.position.set(
+        m.baseX + Math.sin(timeSec * 0.35 + m.phase) * 0.45,
+        m.baseY + Math.sin(timeSec * 0.55 + m.phase) * 0.04,
+        m.baseZ + Math.cos(timeSec * 0.3 + m.phase) * 0.45
+      );
+      m.mesh.material.opacity = 0.13 + 0.05 * Math.sin(timeSec * 0.7 + m.phase);
+    }
+
+    // Periodic steam jets inside Casa de Máquinas (with subtle telegraph before firing)
+    for (let i = 0; i < steamVents.length; i++) {
+      const v = steamVents[i];
+      const cycle = (timeSec + v.phase) % v.period;
+      const active = cycle < v.activeDur;
+      const telegraph = !active && cycle > v.period - 0.45;
+      for (let j = 0; j < v.puffs.length; j++) {
+        const p = v.puffs[j];
+        if (!active && !telegraph) {
+          p.mesh.visible = false;
+          continue;
+        }
+        p.mesh.visible = true;
+        const t = (timeSec * (active ? 2.4 : 1.1) + p.frac) % 1;
+        const reach = active ? v.length * t : 0.7 * t;
+        p.mesh.position.set(
+          v.x + v.dirX * reach,
+          v.y + Math.sin(timeSec * 9 + j) * 0.09 + t * 0.35,
+          v.z + v.dirZ * reach + Math.cos(timeSec * 7 + j) * 0.09
+        );
+        p.mesh.scale.setScalar(active ? 0.8 + t * 2.1 : 0.35 + t * 0.5);
+        p.mat.opacity = active ? (1 - t * 0.72) * 0.52 : (1 - t) * 0.2;
+      }
+    }
+
     rainLines.visible = !isIndoors;
     if (!isIndoors) {
       for (let i = 0; i < activeRainCount; i++) {
@@ -1417,6 +1705,9 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
       { sector: 'B', name: 'CAB 04', x: 2.2, z: -12, w: 9.8, d: 8 },
       { sector: 'D', name: 'PORÃO DE CARGA', x: -22, z: -32, w: 19.8, d: 20 },
       { sector: 'C', name: 'MÁQUINAS', x: 2.2, z: -32, w: 19.8, d: 20 },
+      { sector: 'D', name: 'FRIGORÍFICA', x: -22, z: -48, w: 18, d: 16 },
+      { sector: 'B', name: 'ATALHO', x: -4, z: -39, w: 6.2, d: 4 },
+      { sector: 'C', name: 'CASA MÁQ.', x: 2.2, z: -52, w: 19.8, d: 20 },
     ],
     1: [
       { sector: 'A', name: 'CONVÉS SUPERIOR', x: -20, z: -38, w: 40, d: 54 },
@@ -1443,7 +1734,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     const pad = 18;
     const minX = -24;
     const maxX = 24;
-    const minZ = activeFloor === 2 ? -24 : activeFloor === 1 ? -66 : -34;
+    const minZ = activeFloor === 2 ? -24 : activeFloor === 1 ? -66 : -55;
     const maxZ = activeFloor === 2 ? 10 : activeFloor === 1 ? 26 : 36;
     const spanX = maxX - minX;
     const spanZ = maxZ - minZ;
@@ -1577,11 +1868,30 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     }
   }
 
+  function checkSteamHazard(pos, timeSec) {
+    if (!pos || pos.y >= 2.2) return null;
+    for (let i = 0; i < steamVents.length; i++) {
+      const v = steamVents[i];
+      const cycle = (timeSec + v.phase) % v.period;
+      if (cycle >= v.activeDur) continue;
+      const dx = pos.x - v.x;
+      const dz = pos.z - v.z;
+      const along = dx * v.dirX + dz * v.dirZ;
+      const perp = Math.abs(dx * -v.dirZ + dz * v.dirX);
+      if (along >= 0.2 && along <= v.length && perp <= 0.95) {
+        return { active: true, pushX: v.dirX, pushZ: v.dirZ };
+      }
+    }
+    return null;
+  }
+
   return {
     doors,
     interactables,
     getFloorHeight,
     getFloorLevel,
+    getEnvironmentalZone,
+    checkSteamHazard,
     resolveHorizontalCollision,
     setGraphicsQuality,
     setGeneratorVisuals,

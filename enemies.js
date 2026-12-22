@@ -1,7 +1,7 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + Rigged PSX FBX models
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { createCharacterTexturePack } from './textures.js?v=17';
+import { createCharacterTexturePack } from './textures.js?v=18';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -796,9 +796,13 @@ export function createEnemyManager({
     // Level 0 — Porão de Carga (Sector D)
     { sector: 'D', type: 'mutant', archetype: 'brute', x: -12.0, y: 0, z: -24.0, wps: [{ x: -10.0, z: -20.0 }, { x: -16.0, z: -22.0 }] },
     { sector: 'D', type: 'parasite', archetype: 'runner', x: -16.0, y: 0, z: -18.0, wps: [{ x: -16.0, z: -18.0 }, { x: -8.0, z: -18.0 }] },
+    // Level 0 — Câmara Frigorífica (Sector D)
+    { sector: 'D', type: 'mutant', archetype: 'stalker', x: -15.5, y: 0, z: -45.0, wps: [{ x: -15.5, z: -45.0 }, { x: -15.5, z: -36.5 }] },
     // Level 0 — Praça de Máquinas (Sector C)
     { sector: 'C', type: 'mutant', archetype: 'brute', x: 10.0, y: 0, z: -18.0, wps: [{ x: 8.0, z: -18.0 }, { x: 10.5, z: -26.0 }] },
     { sector: 'C', type: 'parasite', archetype: 'runner', x: 16.0, y: 0, z: -26.0, wps: [{ x: 16.0, z: -26.0 }, { x: 8.0, z: -26.0 }] },
+    // Level 0 — Casa de Máquinas (Sector C)
+    { sector: 'C', type: 'mutant', archetype: 'patroller', x: 17.0, y: 0, z: -47.0, wps: [{ x: 17.0, z: -47.0 }, { x: 17.0, z: -35.5 }] },
     // Level 1 — Convés Superior (Sector A)
     { sector: 'A', type: 'mutant', archetype: 'patroller', x: -6.0, y: 4.2, z: -10.0, wps: [{ x: -6.0, z: -10.0 }, { x: 6.0, z: -10.0 }] },
     { sector: 'A', type: 'parasite', archetype: 'runner', x: 6.0, y: 4.2, z: -26.0, wps: [{ x: 6.0, z: -26.0 }, { x: 6.0, z: -12.0 }] },

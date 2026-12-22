@@ -68,6 +68,16 @@ export function createWorldItemSpecs() {
     { id: 'medkit_engine', type: 'medkit', x: 17.5, z: -27.5, y: 0, label: 'KIT MÉDICO (+40 HP)', color: 0xff595e },
     { id: 'ammo_stern', type: 'ammo', amount: 10, x: -3.2, z: 22.0, y: 0, label: 'MUNIÇÃO (+10)', color: 0x6ee060 },
 
+    // Level 0 — Câmara Frigorífica (Setor D, y: 0)
+    { id: 'shells_freezer', type: 'ammo', ammoFor: 'shotgun', amount: 8, x: -15.8, z: -45.2, y: 0, label: 'CARTUCHOS (+8)', color: 0xe5484d },
+    { id: 'medkit_freezer', type: 'medkit', x: -10.2, z: -42.0, y: 0, label: 'KIT MÉDICO (+40 HP)', color: 0xff595e },
+    { id: 'rifle_ammo_freezer', type: 'ammo', ammoFor: 'rifle', amount: 20, x: -20.2, z: -40.5, y: 0, label: 'MUNIÇÃO METRALHADORA (+20)', color: 0x9aa6b0 },
+
+    // Level 0 — Casa de Máquinas (Setor C, y: 0)
+    { id: 'medkit_machinery', type: 'medkit', x: 5.0, z: -48.5, y: 0, label: 'KIT MÉDICO (+40 HP)', color: 0xff595e },
+    { id: 'rifle_ammo_machinery', type: 'ammo', ammoFor: 'rifle', amount: 30, x: 17.2, z: -49.2, y: 0, label: 'MUNIÇÃO METRALHADORA (+30)', color: 0x9aa6b0 },
+    { id: 'armor_machinery', type: 'armor', amount: 50, x: 17.5, z: -34.2, y: 0, label: 'PEGAR COLETE (+50 ARMOR)', color: 0x38bdf8 },
+
     // Level 1 — Convés Superior Externo (y: 4.2)
     { id: 'pickup_fuse_green', type: 'item', itemId: 'fuse_green', x: -8.5, z: -24.0, y: 4.2, label: 'FUSÍVEL VERDE', color: 0x38d964 },
     { id: 'armor_deck', type: 'armor', amount: 50, x: 9.5, z: -16.0, y: 4.2, label: 'PEGAR COLETE (+50 ARMOR)', color: 0x38bdf8 },

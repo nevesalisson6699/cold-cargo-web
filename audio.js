@@ -130,9 +130,10 @@ export class AudioEngine {
     }
   }
 
-  updateEnvironment(isIndoors, generatorOn = false) {
+  updateEnvironment(isIndoors, generatorOn = false, envZone = null) {
     this.isIndoors = isIndoors;
     this.generatorOn = generatorOn;
+    this.envZone = envZone;
     try {
       if (!this.ctx || !this.rainFilter || !this.rainLevel) return;
       const now = this.ctx.currentTime;
@@ -177,6 +178,50 @@ export class AudioEngine {
       }
       if (this.hullDroneGain) {
         this.hullDroneGain.gain.setTargetAtTime(isIndoors ? 0.045 : 0.008, now, 0.35);
+      }
+      // Low turbine hum inside Casa de Máquinas (lazy init)
+      if (envZone === 'machinery' && !this.turbineOsc) {
+        const osc = this.ctx.createOscillator();
+        const sub = this.ctx.createOscillator();
+        const lp = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        const modGain = this.ctx.createGain();
+        const lfo = this.ctx.createOscillator();
+        const lfoAmp = this.ctx.createGain();
+
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(68, now);
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(34, now);
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(175, now);
+        lp.Q.setValueAtTime(1.1, now);
+
+        modGain.gain.setValueAtTime(0.85, now);
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(2.4, now);
+        lfoAmp.gain.setValueAtTime(0.15, now);
+
+        g.gain.setValueAtTime(0.0, now);
+
+        osc.connect(lp);
+        sub.connect(lp);
+        lp.connect(modGain);
+        lfo.connect(lfoAmp);
+        lfoAmp.connect(modGain.gain);
+        modGain.connect(g);
+        g.connect(this.ambientGain);
+
+        osc.start();
+        sub.start();
+        lfo.start();
+        this.turbineOsc = osc;
+        this.turbineSub = sub;
+        this.turbineLfo = lfo;
+        this.turbineGain = g;
+      }
+      if (this.turbineGain) {
+        this.turbineGain.gain.setTargetAtTime(envZone === 'machinery' ? 0.085 : 0.0, now, 0.35);
       }
     } catch {
       // Ignore
@@ -293,6 +338,18 @@ export class AudioEngine {
       if (this._heliGain && this.ctx) {
         this._heliGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.12);
       }
+      if (this.turbineGain && this.ctx) {
+        this.turbineGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.12);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  playSteamHiss() {
+    try {
+      if (!this.ctx || this.ctx.state !== 'running' || !this._ready('steam', 600)) return;
+      this._noiseBurst({ dur: 0.38, freq: 2100, q: 1.4, gain: 0.24, type: 'bandpass', bus: this.sfxGain });
     } catch {
       // Ignore
     }

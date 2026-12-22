@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=17';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=17';
-import { createCharacterTexturePack } from './textures.js?v=17';
+import { AudioEngine } from './audio.js?v=18';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=18';
+import { createCharacterTexturePack } from './textures.js?v=18';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=17';
-import { createEnemyManager } from './enemies.js?v=17';
-import { createGamepadManager } from './gamepad.js?v=17';
+} from './puzzles.js?v=18';
+import { createEnemyManager } from './enemies.js?v=18';
+import { createGamepadManager } from './gamepad.js?v=18';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=17';
+} from './ui.js?v=18';
 
-const APP_VERSION = '16.8';
-const APP_BUILD = 17;
-console.log('[COLD CARGO] v16.8 — Animacao de bracos e maos dos personagens');
+const APP_VERSION = '16.9';
+const APP_BUILD = 18;
+console.log('[COLD CARGO] v16.9 — Câmara Frigorífica e Casa de Máquinas');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -964,7 +964,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=17`,
+        `${path}?v=18`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -978,7 +978,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=17')
+    fetch('./assets/models/manifest.json?v=18')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1311,6 +1311,9 @@ let flashlightOn = true;
 let cameraColliding = false;
 let playerMeshHidden = false;
 let currentSector = 'A';
+let currentEnvZone = null;
+let coldOverlay = 0;
+let steamHitCooldown = 0;
 let isIndoors = false;
 let rainActive = true;
 let lastHitType = null;
@@ -1349,6 +1352,28 @@ const stats = {
   itemsFound: 0,
 };
 
+function applyPlayerDamage(dmg, { useArmor = true, playSound = true } = {}) {
+  if (gameOver || missionComplete || paused || introActive || ui.isMapOpen() || !started || godMode || dodgeTimer > 0) return;
+  let remaining = dmg;
+  if (useArmor && armor > 0) {
+    const armorAbsorb = Math.min(armor, Math.round(dmg * 0.6));
+    armor = Math.max(0, armor - armorAbsorb);
+    remaining = Math.max(0, dmg - armorAbsorb);
+  }
+  playerHP = Math.max(0, playerHP - remaining);
+  damageFlashTimer = 0.35;
+  const absorbedRatio = dmg > 0 ? (dmg - remaining) / dmg : 0;
+  const shakeScale = 1 - absorbedRatio * 0.45;
+  triggerShake(Math.min(0.14, 0.045 + remaining * 0.004) * shakeScale, 0.22);
+  if (playSound) audio.playPlayerDamage();
+  if (playerHP <= 0) {
+    gameOver = true;
+    isAiming = false;
+    exitPointerLockSafe();
+    ui.showGameOver(true);
+  }
+}
+
 // Enemies
 const enemyManager = createEnemyManager({
   THREE,
@@ -1356,28 +1381,7 @@ const enemyManager = createEnemyManager({
   shootables,
   resolveHorizontalCollision: shipMap.resolveHorizontalCollision,
   getFloorHeight: shipMap.getFloorHeight,
-  onPlayerDamage: (dmg) => {
-    if (gameOver || missionComplete || paused || introActive || ui.isMapOpen() || !started || godMode || dodgeTimer > 0) return;
-    let remaining = dmg;
-    if (armor > 0) {
-      const armorAbsorb = Math.min(armor, Math.round(dmg * 0.6));
-      armor = Math.max(0, armor - armorAbsorb);
-      remaining = Math.max(0, dmg - armorAbsorb);
-    }
-    playerHP = Math.max(0, playerHP - remaining);
-    damageFlashTimer = 0.35;
-    // Screen shake proportional to impact (lighter when armor absorbs part of it)
-    const absorbedRatio = dmg > 0 ? (dmg - remaining) / dmg : 0;
-    const shakeScale = 1 - absorbedRatio * 0.45;
-    triggerShake(Math.min(0.14, 0.045 + remaining * 0.004) * shakeScale, 0.22);
-    audio.playPlayerDamage();
-    if (playerHP <= 0) {
-      gameOver = true;
-      isAiming = false;
-      exitPointerLockSafe();
-      ui.showGameOver(true);
-    }
-  },
+  onPlayerDamage: (dmg) => applyPlayerDamage(dmg),
   onParasiteAlert: () => audio.playParasiteScreech(),
   onEnemySound: (kind, type, dist, pan) => audio.playEnemySound(kind, type, dist, pan),
 });
@@ -1508,7 +1512,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v16.8',
+    version: 'v16.9',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -2050,6 +2054,9 @@ function resetGame() {
   lastHitType = null;
   lastLaserEnd = null;
   currentSector = 'A';
+  currentEnvZone = null;
+  coldOverlay = 0;
+  steamHitCooldown = 0;
   visitedSectors.clear();
   visitedSectors.add('A');
 
@@ -2088,6 +2095,7 @@ function resetGame() {
   ui.showGameOver(false);
   ui.showMissionComplete(false);
   ui.setDamageVignette(0);
+  ui.setColdVignette?.(0);
   audio.stopTension?.();
   if (playerMixer) {
     playerMixer.stopAllAction();
@@ -2685,6 +2693,17 @@ function computeBestInteraction(enemyInteract) {
     };
   }
 
+  const doorShortcut = shipMap.doors.door_machinery_shortcut;
+  if (doorShortcut?.locked && Math.abs(py - (doorShortcut.y || 0)) < 2.2 && Math.hypot(px - doorShortcut.x, pz - doorShortcut.z) <= 2.9) {
+    const insideMachinery = px > doorShortcut.x;
+    return {
+      kind: 'door_machinery_shortcut',
+      canUnlock: insideMachinery,
+      text: insideMachinery ? `[${ik}] DESTRANCAR ATALHO (POR DENTRO)` : 'TRANCADA PELO OUTRO LADO (CASA DE MÁQUINAS)',
+      cls: insideMachinery ? 'info' : 'locked',
+    };
+  }
+
   // Unlocked interactive room doors (open/close sliding door)
   for (const d of Object.values(shipMap.doors)) {
     if (d.locked) continue;
@@ -2835,6 +2854,18 @@ function triggerInteract() {
   if (it.kind === 'door_toggle') {
     const nowOpen = shipMap.toggleDoor(it.doorId);
     audio.playDoor(nowOpen);
+    return;
+  }
+
+  if (it.kind === 'door_machinery_shortcut') {
+    if (it.canUnlock) {
+      shipMap.unlockDoor('door_machinery_shortcut');
+      audio.playDoor(true);
+      ui.showFeedback('ATALHO DESTRANCADO!', 'pickup', 1500);
+    } else {
+      audio.playDoor(false);
+      ui.showFeedback('TRANCADA PELO OUTRO LADO', 'info');
+    }
     return;
   }
 
@@ -3293,7 +3324,8 @@ function animate(now) {
           staminaExhausted = false;
         }
       }
-      const spd = isAiming ? WALK_SPEED * 0.58 : sprinting ? SPRINT_SPEED : WALK_SPEED;
+      const baseSpd = isAiming ? WALK_SPEED * 0.58 : sprinting ? SPRINT_SPEED : WALK_SPEED;
+      const spd = baseSpd * (currentEnvZone === 'freezer' ? 0.9 : 1.0);
       const sinY = Math.sin(yaw);
       const cosY = Math.cos(yaw);
       tmpMoveDir.set(-sinY * inF + cosY * inR, 0, -cosY * inF - sinY * inR).normalize();
@@ -3486,7 +3518,28 @@ function animate(now) {
     autoSaveMilestone();
   }
   isIndoors = isIndoorsAt(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
+  currentEnvZone = getEnvironmentalZone(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
   rainActive = !isIndoors;
+
+  // Cold vignette overlay inside Câmara Frigorífica
+  coldOverlay = THREE.MathUtils.lerp(coldOverlay, currentEnvZone === 'freezer' ? 0.65 : 0, Math.min(1, dt * 3.5));
+  ui.setColdVignette?.(coldOverlay);
+
+  // Steam jet hazard inside Casa de Máquinas
+  steamHitCooldown = Math.max(0, steamHitCooldown - dt);
+  if (!gameOver && !missionComplete && !ui.isModalOpen()) {
+    const steamHit = shipMap.checkSteamHazard?.(playerGroup.position, shipTime);
+    if (steamHit?.active && steamHitCooldown <= 0) {
+      steamHitCooldown = 0.9;
+      playerGroup.position.x += steamHit.pushX * 0.55;
+      playerGroup.position.z += steamHit.pushZ * 0.55;
+      shipMap.resolveHorizontalCollision(playerGroup.position, PLAYER_RADIUS);
+      audio.playSteamHiss?.();
+      triggerShake(0.055, 0.2);
+      ui.showFeedback('VAPOR ESCALDANTE!', 'info', 800);
+      applyPlayerDamage(6, { useArmor: true, playSound: false });
+    }
+  }
 
   // Ship roll/pitch
   shipTime += dt;
@@ -3500,7 +3553,7 @@ function animate(now) {
 
   // Weather & audio environment (fog controlled solely by shipMap.update)
   shipMap.update(dt, shipTime, isIndoors, graphicsSettings.quality, () => audio.playThunder());
-  audio.updateEnvironment(isIndoors, generatorActive);
+  audio.updateEnvironment(isIndoors, generatorActive, currentEnvZone);
 
   // Camera over-the-shoulder + 3-ray collision + snap
   const targetFov = isAiming ? 42 : 60;
@@ -3893,6 +3946,8 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       appVersion: APP_VERSION,
       appBuild: APP_BUILD,
       updateToastVisible: ui.isUpdateToastVisible?.() || false,
+      envZone: currentEnvZone,
+      shortcutDoorLocked: Boolean(shipMap.doors.door_machinery_shortcut?.locked),
       gamepad: gamepad.getInfo(),
       playerRig: {
         loaded: Boolean(playerFbxRoot),

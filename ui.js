@@ -1,7 +1,7 @@
 // UI & Modal Manager: Start Menu, Pause, Remappable Controls, Audio/Graphics Settings,
 // Inventory, Safe Keypad, Fuse Panel, HUD, Game Over, Mission Complete & Local Records
 
-import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=17';
+import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=18';
 
 const GFX_STORAGE_KEY = 'cold_cargo_gfx_v1';
 const CONTROLS_STORAGE_KEY = 'cold_cargo_controls_v1';
@@ -640,6 +640,7 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   const elInteractPrompt = document.getElementById('interact-prompt');
   const elLockHint = document.getElementById('lock-hint');
   const elDamageVignette = document.getElementById('damage-vignette');
+  const elColdVignette = document.getElementById('cold-vignette');
   const elRadar = document.getElementById('radar');
   const elMinimap = document.getElementById('minimap');
 
@@ -1319,6 +1320,10 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     if (elDamageVignette) elDamageVignette.style.opacity = String(opacity);
   }
 
+  function setColdVignette(opacity) {
+    if (elColdVignette) elColdVignette.style.opacity = String(opacity);
+  }
+
   function showHitmarker(zone) {
     elHitmarker.classList.remove('hidden');
     elHitmarker.classList.toggle('head', zone === 'head');
@@ -1671,6 +1676,7 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     handleGamepadMenuNav,
     clearGamepadFocus,
     setDamageVignette,
+    setColdVignette,
     showHitmarker,
     showFeedback,
     setInteractPrompt,
