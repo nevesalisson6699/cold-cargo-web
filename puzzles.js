@@ -3,6 +3,155 @@
 export const SAFE_CODE = '4827';
 export const FUSE_SEQUENCE = ['fuse_green', 'fuse_blue', 'fuse_red'];
 
+export function generateSafeCode() {
+  let code = '';
+  for (let i = 0; i < 8; i++) {
+    const n = 1000 + Math.floor(Math.random() * 9000);
+    const s = String(n);
+    if (!/^(\d)\1{3}$/.test(s) && s !== '1234' && s !== '4321') {
+      code = s;
+      break;
+    }
+  }
+  return code || '6394';
+}
+
+export function getResolvedItemDef(id, safeCode = SAFE_CODE) {
+  const base = ITEM_DEFS[id];
+  if (!base) return null;
+  const code = typeof safeCode === 'string' && /^\d{4}$/.test(safeCode) ? safeCode : SAFE_CODE;
+  const p1 = code.slice(0, 2);
+  const p2 = code.slice(2, 4);
+  if (id === 'note_1') {
+    return {
+      ...base,
+      body: [
+        'DIÁRIO DO IMEDIATO — 01:40',
+        '',
+        'Perdemos contato com o porão após o vazamento criogênico.',
+        'A senha do cofre na Cabine 02 foi dividida por segurança.',
+        `Primeira metade do código: ${p1[0]} ${p1[1]} _ _`,
+        '',
+        'A segunda parte ficou com o técnico no Porão (Setor D).',
+        '— M. Andrade',
+      ].join('\n'),
+      desc: `Primeiros dígitos da senha do cofre (${p1}__).`,
+    };
+  }
+  if (id === 'note_2') {
+    return {
+      ...base,
+      body: [
+        'REGISTRO TÉCNICO — 01:55',
+        '',
+        'Algo se move atrás dos contêineres. Os fusíveis foram espalhados.',
+        'Ordem do painel na Praça de Máquinas: Verde → Azul → Vermelho.',
+        `Segunda metade do código do cofre: _ _ ${p2[0]} ${p2[1]}`,
+        '',
+        '— E. Silva',
+      ].join('\n'),
+      desc: `Últimos dígitos da senha do cofre (__${p2}).`,
+    };
+  }
+  return base;
+}
+
+export const NON_CRITICAL_ALT_SPOTS = [
+  // Level 0 — Interior, cabines, porão, máquinas, frigorífica, inundado, bombas (y = 0)
+  { x: -6.5, y: 0, z: 9.0 },
+  { x: -5.4, y: 0, z: 6.2 },
+  { x: 5.8, y: 0, z: 8.4 },
+  { x: -6.0, y: 0, z: 0.0 },
+  { x: 6.0, y: 0, z: 0.2 },
+  { x: -6.0, y: 0, z: -8.0 },
+  { x: 6.0, y: 0, z: -8.0 },
+  { x: -3.2, y: 0, z: 22.0 },
+  { x: 3.1, y: 0, z: 20.5 },
+  { x: -14.5, y: 0, z: -24.0 },
+  { x: -18.0, y: 0, z: -21.5 },
+  { x: -10.5, y: 0, z: -28.0 },
+  { x: 7.5, y: 0, z: -26.5 },
+  { x: 16.5, y: 0, z: -16.0 },
+  { x: 17.5, y: 0, z: -27.5 },
+  { x: -15.8, y: 0, z: -45.2 },
+  { x: -10.2, y: 0, z: -42.0 },
+  { x: -20.2, y: 0, z: -40.5 },
+  { x: 5.0, y: 0, z: -48.5 },
+  { x: 17.2, y: 0, z: -49.2 },
+  { x: 17.5, y: 0, z: -34.2 },
+  { x: -18.2, y: 0, z: -60.5 },
+  { x: -9.8, y: 0, z: -61.2 },
+  { x: -18.2, y: 0, z: -52.5 },
+  { x: 17.5, y: 0, z: -60.5 },
+  { x: 7.5, y: 0, z: -61.2 },
+  { x: 17.6, y: 0, z: -54.5 },
+  // Level 1 — Convés superior & Proa (y = 4.2)
+  { x: 9.5, y: 4.2, z: -16.0 },
+  { x: -14.0, y: 4.2, z: 4.0 },
+  { x: 12.0, y: 4.2, z: 2.0 },
+  { x: -9.0, y: 4.2, z: -46.0 },
+  { x: 9.0, y: 4.2, z: -46.0 },
+  { x: 0.0, y: 4.2, z: -42.0 },
+  { x: -12.0, y: 4.2, z: -56.0 },
+  { x: 11.5, y: 4.2, z: -55.0 },
+];
+
+export function randomizePickupPositions(baseSpecs, savedPositions = null) {
+  const placed = [];
+  const positionsMap = {};
+  const specs = baseSpecs.map((s) => ({ ...s }));
+
+  // Keep weapons and critical key items fixed so zero softlocks & QA compatibility
+  for (const s of specs) {
+    if (s.type === 'weapon' || s.type === 'item') {
+      placed.push({ x: s.x, y: s.y || 0, z: s.z });
+    }
+  }
+
+  for (const s of specs) {
+    if (s.type === 'weapon' || s.type === 'item') continue;
+    const saved = savedPositions && savedPositions[s.id];
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.z)) {
+      s.x = Number(saved.x);
+      s.y = Number.isFinite(saved.y) ? Number(saved.y) : s.y || 0;
+      s.z = Number(saved.z);
+      placed.push({ x: s.x, y: s.y, z: s.z });
+      positionsMap[s.id] = { x: Number(s.x.toFixed(2)), y: Number(s.y.toFixed(2)), z: Number(s.z.toFixed(2)) };
+      continue;
+    }
+
+    const baseY = s.y || 0;
+    const candidates = NON_CRITICAL_ALT_SPOTS.filter(
+      (pt) => Math.abs(pt.y - baseY) < 0.5 && Math.hypot(pt.x - s.x, pt.z - s.z) <= 24
+    );
+    const pool = [{ x: s.x, y: baseY, z: s.z }, ...candidates];
+    let chosen = { x: s.x, y: baseY, z: s.z };
+    // Try random picks that respect spacing from already-placed pickups
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      let clear = true;
+      for (let i = 0; i < placed.length; i++) {
+        const p = placed[i];
+        if (Math.abs(p.y - pick.y) < 0.5 && Math.hypot(p.x - pick.x, p.z - pick.z) < 1.6) {
+          clear = false;
+          break;
+        }
+      }
+      if (clear) {
+        chosen = pick;
+        break;
+      }
+    }
+    s.x = chosen.x;
+    s.y = chosen.y;
+    s.z = chosen.z;
+    placed.push({ x: s.x, y: s.y, z: s.z });
+    positionsMap[s.id] = { x: Number(s.x.toFixed(2)), y: Number(s.y.toFixed(2)), z: Number(s.z.toFixed(2)) };
+  }
+
+  return { specs, positionsMap };
+}
+
 export const ITEM_DEFS = {
   fuse_green: { id: 'fuse_green', name: 'Fusível Verde', color: '#38d964', desc: 'Módulo de energia verde.' },
   fuse_blue: { id: 'fuse_blue', name: 'Fusível Azul', color: '#3a86ff', desc: 'Módulo de energia azul.' },

@@ -1,7 +1,7 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + Rigged PSX FBX models
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { createCharacterTexturePack } from './textures.js?v=29';
+import { createCharacterTexturePack } from './textures.js?v=30';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -130,7 +130,9 @@ export function createEnemyManager({
     runner: { fbx: './assets/models/enemies/Character_Killer_09.fbx', tex: './assets/textures/enemies/Character_Killer_09.png', height: 1.58, yawOffset: Math.PI },
     brute: { fbx: './assets/models/enemies/Character_Monster_07.fbx', tex: './assets/textures/enemies/Character_Monster_07.png', height: 2.25, yawOffset: Math.PI },
     stalker: { fbx: './assets/models/enemies/Character_Killer_01.fbx', tex: './assets/textures/enemies/Character_Killer_01.png', height: 1.85, yawOffset: Math.PI },
-    boss: { fbx: './assets/models/enemies/Character_Monster_08.fbx', tex: './assets/textures/enemies/Character_Monster_08.png', height: 2.85, yawOffset: Math.PI },
+    spitter: { fbx: './assets/models/enemies/Character_Monster_06.fbx', tex: './assets/textures/enemies/Character_Monster_06.png', height: 1.78, yawOffset: Math.PI },
+    berserker: { fbx: './assets/models/enemies/Character_Killer_01.fbx', tex: './assets/textures/enemies/Character_Killer_01.png', height: 1.9, yawOffset: Math.PI },
+    boss: { fbx: './assets/models/enemies/Character_Monster_08.fbx', tex: './assets/textures/enemies/Character_Monster_08.png', height: 3.02, yawOffset: Math.PI },
   };
   const TINY_PNG_DATA_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   const enemyModelTemplates = {};
@@ -338,16 +340,46 @@ export function createEnemyManager({
     const clone = SkeletonUtils.clone(tpl.wrapper);
     const fbxMeshes = [];
     const fbxMats = [];
+    const isBoss = enemy.archetype === 'boss';
+    const isSpitter = enemy.archetype === 'spitter';
+    const isBerserker = enemy.archetype === 'berserker';
+    const archColor = isBoss
+      ? 0x3b171b
+      : isSpitter
+      ? 0x5ca84f
+      : isBerserker
+      ? 0x7a3434
+      : null;
+    const archEmissive = isBoss
+      ? 0x3a0909
+      : isSpitter
+      ? 0x1b4d18
+      : isBerserker
+      ? 0x5c1111
+      : 0x000000;
+    const archEmissiveInt = isBoss ? 0.42 : isSpitter ? 0.45 : isBerserker ? 0.55 : 0;
+
     clone.traverse((child) => {
       if (!child.isMesh) return;
       const clonedMat = child.material.clone();
-      clonedMat.emissive = new THREE.Color(0x000000);
+      if (archColor !== null) clonedMat.color.setHex(archColor);
+      if (isBoss) {
+        clonedMat.roughness = 0.42;
+        clonedMat.metalness = 0.12;
+      }
+      clonedMat.emissive = new THREE.Color(archEmissive);
+      clonedMat.emissiveIntensity = archEmissiveInt;
       child.material = clonedMat;
       child.castShadow = !child.isSkinnedMesh;
       child.receiveShadow = true;
       if (child.isSkinnedMesh) child.frustumCulled = false;
       fbxMeshes.push(child);
-      fbxMats.push({ mat: clonedMat, baseColor: clonedMat.color.clone() });
+      fbxMats.push({
+        mat: clonedMat,
+        baseColor: clonedMat.color.clone(),
+        baseEmissive: clonedMat.emissive.clone(),
+        baseEmissiveIntensity: archEmissiveInt,
+      });
     });
     // Undo root.scale on boss/brute so FBX uses its exact authored height from manifest
     const s = enemy.root.scale.x || 1;
@@ -360,6 +392,35 @@ export function createEnemyManager({
     enemy.clipCount = tpl.clips.length;
     enemy.mixer = null;
     enemy.actions = null;
+
+    // Lightweight emissive silhouette details (zero extra dynamic lights)
+    if ((isBerserker || isBoss) && enemy.rig?.head?.bone) {
+      const eyeGeo = isBoss ? bossEyeGeo : berserkerEyeGeo;
+      const eyeMat = isBoss ? bossEyeMat : berserkerEyeMat;
+      for (const side of [-1, 1]) {
+        const eyeM = new THREE.Mesh(eyeGeo, eyeMat);
+        eyeM.position.set(side * (isBoss ? 0.09 : 0.055), isBoss ? 0.07 : 0.05, isBoss ? 0.15 : 0.1);
+        enemy.rig.head.bone.add(eyeM);
+      }
+    }
+    if (isBoss && enemy.rig?.spine1?.bone) {
+      const coreMesh = new THREE.Mesh(bossCoreGeo, bossCoreMat);
+      coreMesh.position.set(0, 0.06, 0.22);
+      enemy.rig.spine1.bone.add(coreMesh);
+      enemy.bossCoreMesh = coreMesh;
+    }
+    if (isBoss && !enemy.bossMistWisps) {
+      const wisps = [];
+      for (let i = 0; i < 6; i++) {
+        const wm = new THREE.Mesh(bossMistGeo, bossMistMat);
+        const angle = (i / 6) * Math.PI * 2;
+        const rad = 0.55 + (i % 3) * 0.22;
+        wm.position.set(Math.cos(angle) * rad, 0.35 + i * 0.38, Math.sin(angle) * rad);
+        enemy.root.add(wm);
+        wisps.push({ mesh: wm, angle, rad, phase: i * 1.17, speed: 0.48 + (i % 3) * 0.16 });
+      }
+      enemy.bossMistWisps = wisps;
+    }
 
     const usableClips = tpl.clips.filter((c) => c && c.duration > 0.1);
     if (usableClips.length > 0) {
@@ -491,6 +552,63 @@ export function createEnemyManager({
   const tmpToPlayer = new THREE.Vector3();
   const tmpForward = new THREE.Vector3();
   const tmpHeadWorld = new THREE.Vector3();
+
+  // Shared lightweight geometries/materials for v18.1 archetypes & Boss (zero GC)
+  const berserkerEyeGeo = new THREE.SphereGeometry(0.022, 6, 6);
+  const berserkerEyeMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+  const bossEyeGeo = new THREE.SphereGeometry(0.04, 6, 6);
+  const bossEyeMat = new THREE.MeshBasicMaterial({ color: 0xff3b1f });
+  const bossCoreGeo = new THREE.SphereGeometry(0.16, 8, 8);
+  const bossCoreMat = new THREE.MeshBasicMaterial({ color: 0xff5a1f, transparent: true, opacity: 0.78 });
+  const bossMistGeo = new THREE.SphereGeometry(0.34, 6, 6);
+  const bossMistMat = new THREE.MeshBasicMaterial({ color: 0x160a0d, transparent: true, opacity: 0.28, depthWrite: false });
+
+  // Pre-allocated Spitter acid projectile pool (zero runtime allocations)
+  const ACID_POOL_SIZE = 6;
+  const acidGeo = new THREE.SphereGeometry(0.14, 8, 8);
+  const acidMat = new THREE.MeshBasicMaterial({ color: 0x76ff33 });
+  const acidProjectiles = [];
+  for (let i = 0; i < ACID_POOL_SIZE; i++) {
+    const mesh = new THREE.Mesh(acidGeo, acidMat);
+    mesh.visible = false;
+    scene.add(mesh);
+    acidProjectiles.push({ mesh, vx: 0, vy: 0, vz: 0, life: 0, active: false });
+  }
+  let acidCursor = 0;
+  let culledCount = 0;
+
+  function spawnAcidProjectile(originX, originY, originZ, targetX, targetY, targetZ) {
+    const slot = acidProjectiles[acidCursor];
+    acidCursor = (acidCursor + 1) % ACID_POOL_SIZE;
+    const dx = targetX - originX;
+    const dy = (targetY + 1.15) - originY;
+    const dz = targetZ - originZ;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const speed = 9.0;
+    slot.mesh.position.set(originX, originY, originZ);
+    slot.mesh.scale.setScalar(1);
+    slot.mesh.visible = true;
+    slot.vx = (dx / len) * speed;
+    slot.vy = (dy / len) * speed;
+    slot.vz = (dz / len) * speed;
+    slot.life = 2.4;
+    slot.active = true;
+  }
+
+  function isIlluminatedByFlashlight(enemyPos, playerPos, flashlightOn, flashlightDir, hasLoS) {
+    if (!flashlightOn || !flashlightDir || !hasLoS) return false;
+    const dx = enemyPos.x - playerPos.x;
+    const dz = enemyPos.z - playerPos.z;
+    const distSq = dx * dx + dz * dz;
+    if (distSq > 16 * 16 || distSq < 0.16) return false;
+    const dist = Math.sqrt(distSq);
+    const fx = flashlightDir.x;
+    const fz = flashlightDir.z;
+    const fLen = Math.hypot(fx, fz);
+    if (fLen < 0.001) return false;
+    const dot = (dx * fx + dz * fz) / (dist * fLen);
+    return dot > 0.88;
+  }
 
   function spawnBloodBurst(worldPos, count = 10) {
     for (let i = 0; i < count; i++) {
@@ -820,31 +938,39 @@ export function createEnemyManager({
 
   let nextId = 1;
 
-  // Pool of valid spawn points across Level 0 (Y=0) & Level 1 (Y=4.2), all far from stern boat spawn (0,0,26)
+  // Pool of valid spawn points across Level 0 (Y=0) & Level 1 (Y=4.2), all >14m from stern boat spawn (0,0,26)
   const SPAWN_POOL = [
-    // Level 0 — Central Corridor & Cabins (Sector B)
-    { sector: 'B', type: 'mutant', archetype: 'stalker', x: 0.0, y: 0, z: -2.0, wps: [{ x: 0.0, z: -2.0 }, { x: 0.0, z: 6.0 }] },
+    // Level 0 — Central Corridor, Infirmary, Galley & Cabins (Sector B)
+    { sector: 'B', type: 'mutant', archetype: 'stalker', locomotionStyle: 'ambush', x: 0.0, y: 0, z: -2.0, wps: [{ x: 0.0, z: -2.0 }, { x: 0.0, z: 6.0 }] },
+    { sector: 'B', type: 'mutant', archetype: 'berserker', locomotionStyle: 'erratic', x: -6.5, y: 0, z: 6.5, wps: [{ x: -6.5, z: 6.5 }, { x: -4.2, z: 8.0 }] },
+    { sector: 'B', type: 'mutant', archetype: 'spitter', locomotionStyle: 'erratic', x: 5.5, y: 0, z: 6.0, wps: [{ x: 5.5, z: 6.0 }, { x: 4.0, z: 9.0 }] },
     { sector: 'B', type: 'parasite', archetype: 'runner', x: -6.0, y: 0, z: -8.0, wps: [{ x: -6.0, z: -8.0 }, { x: -4.2, z: -8.0 }] },
     { sector: 'B', type: 'mutant', archetype: 'patroller', x: 6.0, y: 0, z: -8.0, wps: [{ x: 6.0, z: -8.0 }, { x: 4.2, z: -8.0 }] },
     // Level 0 — Porão de Carga (Sector D)
     { sector: 'D', type: 'mutant', archetype: 'brute', x: -12.0, y: 0, z: -24.0, wps: [{ x: -10.0, z: -20.0 }, { x: -16.0, z: -22.0 }] },
     { sector: 'D', type: 'parasite', archetype: 'runner', x: -16.0, y: 0, z: -18.0, wps: [{ x: -16.0, z: -18.0 }, { x: -8.0, z: -18.0 }] },
+    { sector: 'D', type: 'mutant', archetype: 'spitter', locomotionStyle: 'erratic', x: -9.5, y: 0, z: -26.5, wps: [{ x: -9.5, z: -26.5 }, { x: -14.0, z: -24.0 }] },
     // Level 0 — Câmara Frigorífica (Sector D)
-    { sector: 'D', type: 'mutant', archetype: 'stalker', x: -15.5, y: 0, z: -45.0, wps: [{ x: -15.5, z: -45.0 }, { x: -15.5, z: -36.5 }] },
+    { sector: 'D', type: 'mutant', archetype: 'stalker', locomotionStyle: 'ambush', x: -15.5, y: 0, z: -45.0, wps: [{ x: -15.5, z: -45.0 }, { x: -15.5, z: -36.5 }] },
     // Level 0 — Alojamento Inundado (Sector D)
     { sector: 'D', type: 'parasite', archetype: 'runner', x: -10.2, y: 0, z: -56.0, wps: [{ x: -10.2, z: -56.0 }, { x: -8.5, z: -61.0 }] },
+    { sector: 'D', type: 'mutant', archetype: 'berserker', locomotionStyle: 'erratic', x: -16.5, y: 0, z: -58.5, wps: [{ x: -16.5, z: -58.5 }, { x: -11.0, z: -56.0 }] },
     // Level 0 — Praça de Máquinas (Sector C)
     { sector: 'C', type: 'mutant', archetype: 'brute', x: 10.0, y: 0, z: -18.0, wps: [{ x: 8.0, z: -18.0 }, { x: 10.5, z: -26.0 }] },
     { sector: 'C', type: 'parasite', archetype: 'runner', x: 16.0, y: 0, z: -26.0, wps: [{ x: 16.0, z: -26.0 }, { x: 8.0, z: -26.0 }] },
+    { sector: 'C', type: 'mutant', archetype: 'spitter', locomotionStyle: 'erratic', x: 13.5, y: 0, z: -22.5, wps: [{ x: 13.5, z: -22.5 }, { x: 8.5, z: -22.5 }] },
     // Level 0 — Casa de Máquinas (Sector C)
     { sector: 'C', type: 'mutant', archetype: 'patroller', x: 17.0, y: 0, z: -47.0, wps: [{ x: 17.0, z: -47.0 }, { x: 17.0, z: -35.5 }] },
+    { sector: 'C', type: 'mutant', archetype: 'berserker', locomotionStyle: 'ambush', x: 7.5, y: 0, z: -45.5, wps: [{ x: 7.5, z: -45.5 }, { x: 12.5, z: -45.5 }] },
     // Level 0 — Sala de Bombas (Sector C)
     { sector: 'C', type: 'mutant', archetype: 'brute', x: 15.5, y: 0, z: -58.0, wps: [{ x: 15.5, z: -58.0 }, { x: 8.0, z: -58.0 }] },
+    { sector: 'C', type: 'mutant', archetype: 'spitter', locomotionStyle: 'erratic', x: 10.0, y: 0, z: -56.0, wps: [{ x: 10.0, z: -56.0 }, { x: 16.0, z: -56.0 }] },
     // Level 1 — Convés Superior (Sector A)
     { sector: 'A', type: 'mutant', archetype: 'patroller', x: -6.0, y: 4.2, z: -10.0, wps: [{ x: -6.0, z: -10.0 }, { x: 6.0, z: -10.0 }] },
     { sector: 'A', type: 'parasite', archetype: 'runner', x: 6.0, y: 4.2, z: -26.0, wps: [{ x: 6.0, z: -26.0 }, { x: 6.0, z: -12.0 }] },
+    { sector: 'A', type: 'mutant', archetype: 'berserker', locomotionStyle: 'erratic', x: -9.5, y: 4.2, z: -20.0, wps: [{ x: -9.5, z: -20.0 }, { x: -4.0, z: -14.0 }] },
     // Level 1 — Proa / Arena Final (Sector E)
-    { sector: 'E', type: 'mutant', archetype: 'stalker', x: 0.0, y: 4.2, z: -44.0, wps: [{ x: -8.0, z: -44.0 }, { x: 8.0, z: -44.0 }] },
+    { sector: 'E', type: 'mutant', archetype: 'stalker', locomotionStyle: 'ambush', x: 0.0, y: 4.2, z: -44.0, wps: [{ x: -8.0, z: -44.0 }, { x: 8.0, z: -44.0 }] },
   ];
 
   function shuffle(arr) {
@@ -867,11 +993,21 @@ export function createEnemyManager({
       isReinforcement,
     });
     e.archetype = spec.archetype || (spec.type === 'parasite' ? 'runner' : 'patroller');
-    e.locomotionStyle = e.archetype === 'runner'
-      ? 'crawler'
-      : e.archetype === 'patroller'
-      ? 'limp'
-      : 'predator';
+    e.locomotionStyle = spec.locomotionStyle || (
+      e.archetype === 'runner'
+        ? 'crawler'
+        : e.archetype === 'patroller'
+        ? 'limp'
+        : e.archetype === 'spitter' || e.archetype === 'berserker'
+        ? 'erratic'
+        : 'predator'
+    );
+    e.ambushWaiting = e.locomotionStyle === 'ambush';
+    e.spitCooldown = 1.6 + Math.random() * 1.2;
+    e.berserkerBoostTimer = 0;
+    e.bossSlamTimer = 4.6 + Math.random() * 1.8;
+    e.bossSlamAnim = 0;
+    e.culled = false;
     e.headTrackYaw = 0;
     e.headTrackPitch = 0;
     e.hitSpring = createHitSpring();
@@ -885,13 +1021,29 @@ export function createEnemyManager({
     } else if (e.archetype === 'stalker') {
       e.speedMult = 1.18;
       e.bodyMat.color.multiplyScalar(0.58);
+    } else if (e.archetype === 'spitter') {
+      e.maxHP = Math.max(1, Math.round(e.maxHP * 0.85));
+      e.hp = e.maxHP;
+      e.speedMult = 0.92;
+      e.bodyMat.color.setHex(0x5ca84f);
+      e.bodyMat.emissive.setHex(0x1b4d18);
+      e.bodyMat.emissiveIntensity = 0.45;
+    } else if (e.archetype === 'berserker') {
+      e.maxHP = Math.max(1, Math.round(55 * difficulty.hpMult));
+      e.hp = e.maxHP;
+      e.speedMult = 1.32;
+      e.bodyMat.color.setHex(0x7a3434);
+      e.bodyMat.emissive.setHex(0x5c1111);
+      e.bodyMat.emissiveIntensity = 0.55;
     } else if (e.archetype === 'boss') {
       e.maxHP = Math.round(520 * difficulty.hpMult);
       e.hp = e.maxHP;
-      e.root.scale.setScalar(1.68);
+      e.root.scale.setScalar(1.78);
       e.speedMult = 0.96;
       e.state = 'PERSEGUINDO';
-      e.bodyMat.color.setHex(0x4a1f24);
+      e.bodyMat.color.setHex(0x3b171b);
+      e.bodyMat.emissive.setHex(0x3a0909);
+      e.bodyMat.emissiveIntensity = 0.42;
       e.headMat.color.setHex(0x3a1014);
     }
     enemies.push(e);
@@ -1002,7 +1154,7 @@ export function createEnemyManager({
   }
 
   function spawnInitialEnemies() {
-    // Guarantee player starts alone (>14m from (0, 10)) and randomize positions each run
+    // Guarantee player starts alone (>14m from (0,0,26)) with varied sectors, archetypes & ambush styles
     const picked = new Set();
     const bySector = ['A', 'B', 'C', 'D', 'E'];
     for (const sec of bySector) {
@@ -1012,9 +1164,26 @@ export function createEnemyManager({
         picked.add(candidates[0]);
       }
     }
-    // Add 1 extra randomized ambush unit in C or D for variety
-    const extras = shuffle(SPAWN_POOL.filter((s) => !picked.has(s) && (s.sector === 'C' || s.sector === 'D')));
-    if (extras.length > 0) spawnFromSpec(extras[0], false);
+    // Guarantee at least 1 spitter, 1 berserker, and 1 ambush enemy on every run
+    for (const pred of [
+      (s) => s.archetype === 'spitter',
+      (s) => s.archetype === 'berserker',
+      (s) => s.locomotionStyle === 'ambush',
+    ]) {
+      if ([...picked].some(pred)) continue;
+      const cand = shuffle(SPAWN_POOL.filter((s) => !picked.has(s) && pred(s)))[0];
+      if (cand) {
+        spawnFromSpec(cand, false);
+        picked.add(cand);
+      }
+    }
+    // Fill remaining variety up to 9-10 active enemies across ship wings
+    const extras = shuffle(SPAWN_POOL.filter((s) => !picked.has(s) && (s.sector === 'B' || s.sector === 'C' || s.sector === 'D' || s.sector === 'A')));
+    const targetCount = 10;
+    for (let i = 0; i < extras.length && picked.size < targetCount; i++) {
+      spawnFromSpec(extras[i], false);
+      picked.add(extras[i]);
+    }
   }
 
   function spawnDelayedReinforcement(playerPos, camera) {
@@ -1203,6 +1372,13 @@ export function createEnemyManager({
     enemy.flashTimer = 0.2;
     enemy.flinchTimer = opts.flinch ? 0.18 : 0.1;
     enemy.damaged = true;
+    if (enemy.ambushWaiting) {
+      enemy.ambushWaiting = false;
+      enemy.state = 'PERSEGUINDO';
+    }
+    if (enemy.archetype === 'berserker') {
+      enemy.berserkerBoostTimer = Math.max(enemy.berserkerBoostTimer || 0, 3.0);
+    }
 
     // Localized spring-damper physical whip on hit (ragdoll micro-reaction)
     if (!enemy.hitSpring) enemy.hitSpring = createHitSpring();
@@ -1348,9 +1524,15 @@ export function createEnemyManager({
     for (const e of enemies) {
       if (e.state === 'PATRULHA' || e.state === 'INVESTIGANDO') {
         if (e.root.position.distanceTo(playerPos) <= ENEMY_HEAR_SHOT_DIST) {
-          e.state = 'INVESTIGANDO';
-          e.investigateTarget = { x: playerPos.x, z: playerPos.z };
-          e.investigateTimer = 4.2;
+          if (e.ambushWaiting) e.ambushWaiting = false;
+          if (e.archetype === 'berserker') {
+            e.state = 'PERSEGUINDO';
+            e.berserkerBoostTimer = 4.0;
+          } else {
+            e.state = 'INVESTIGANDO';
+            e.investigateTarget = { x: playerPos.x, z: playerPos.z };
+            e.investigateTimer = 4.2;
+          }
           e.stuckTimer = 0;
         }
       }
@@ -1361,6 +1543,7 @@ export function createEnemyManager({
     for (const e of enemies) {
       if (e.state === 'PATRULHA' || e.state === 'INVESTIGANDO') {
         if (Math.abs(e.root.position.y - playerPos.y) <= 1.8 && e.root.position.distanceTo(playerPos) <= radius) {
+          if (e.ambushWaiting) e.ambushWaiting = false;
           e.state = 'INVESTIGANDO';
           e.investigateTarget = { x: playerPos.x, z: playerPos.z };
           e.investigateTimer = 3.5;
@@ -1370,8 +1553,15 @@ export function createEnemyManager({
     }
   }
 
-  function update(dt, playerPos, camera, timeSec, gameOver) {
+  function update(dt, playerPos, camera, timeSec, gameOver, opts = {}) {
     const animDt = Math.min(0.05, Math.max(0, dt));
+    const flashlightOn = Boolean(opts.flashlightOn);
+    const flashlightDir = opts.flashlightDir || null;
+    const isIndoors = opts.isIndoors !== undefined ? Boolean(opts.isIndoors) : true;
+    const onBossSlam = typeof opts.onBossSlam === 'function' ? opts.onBossSlam : null;
+    const cullDist = isIndoors ? 34 : 62;
+    const cullDistSq = cullDist * cullDist;
+    culledCount = 0;
 
     // Pooled blood particles (zero scene graph churn or allocations)
     for (let i = 0; i < crushParticles.length; i++) {
@@ -1390,6 +1580,38 @@ export function createEnemyManager({
       p.mesh.scale.setScalar(Math.max(0.01, p.life / 0.6));
     }
 
+    // Pooled Spitter acid projectiles
+    for (let i = 0; i < acidProjectiles.length; i++) {
+      const ap = acidProjectiles[i];
+      if (!ap.active) continue;
+      ap.life -= dt;
+      const ox = ap.mesh.position.x;
+      const oy = ap.mesh.position.y;
+      const oz = ap.mesh.position.z;
+      const nx = ox + ap.vx * dt;
+      const ny = oy + ap.vy * dt;
+      const nz = oz + ap.vz * dt;
+      let hitWall = false;
+      if (hasLineOfSight && !hasLineOfSight(ox, oy - 0.8, oz, nx, ny - 0.8, nz)) {
+        hitWall = true;
+      }
+      const pDistXZ = Math.hypot(nx - playerPos.x, nz - playerPos.z);
+      const hitPlayer = !gameOver && pDistXZ <= 0.78 && Math.abs(ny - (playerPos.y + 1.0)) <= 1.15;
+      if (hitPlayer) {
+        onPlayerDamage?.(Math.max(1, Math.round(9 * difficulty.dmgMult)));
+        ap.active = false;
+        ap.mesh.visible = false;
+        spawnBloodBurst(ap.mesh.position, 5);
+      } else if (hitWall || ap.life <= 0) {
+        ap.active = false;
+        ap.mesh.visible = false;
+        if (hitWall) spawnBloodBurst(ap.mesh.position, 3);
+      } else {
+        ap.mesh.position.set(nx, ny, nz);
+        ap.mesh.scale.setScalar(0.9 + Math.sin(timeSec * 14 + i) * 0.16);
+      }
+    }
+
     let bestInteract = null;
     let bestDist = INTERACT_DIST + 0.01;
 
@@ -1404,7 +1626,35 @@ export function createEnemyManager({
 
       tmpToPlayer.subVectors(playerPos, pos);
       tmpToPlayer.y = 0;
-      const dist = tmpToPlayer.length();
+      const distSq = tmpToPlayer.x * tmpToPlayer.x + tmpToPlayer.z * tmpToPlayer.z;
+      const dist = Math.sqrt(distSq);
+      const dyFloor = Math.abs(playerPos.y - pos.y);
+
+      // Distance culling behind Silent Hill fog (never culls Boss; keeps lightweight AI alive)
+      const shouldCull = e.archetype !== 'boss' && (distSq > cullDistSq || (dyFloor > 4.5 && distSq > 20 * 20));
+      e.culled = shouldCull;
+      e.root.visible = !shouldCull;
+
+      // Update Boss rising dark mist wisps & pulsing chest core
+      if (e.archetype === 'boss' && e.state !== 'MORTO') {
+        if (e.bossCoreMesh) {
+          e.bossCoreMesh.scale.setScalar(0.9 + Math.sin(timeSec * 4.2) * 0.18);
+        }
+        if (e.bossMistWisps) {
+          for (let wi = 0; wi < e.bossMistWisps.length; wi++) {
+            const w = e.bossMistWisps[wi];
+            const t = (timeSec * w.speed + w.phase) % 2.8;
+            const norm = t / 2.8;
+            const a = w.angle + norm * 0.85;
+            w.mesh.position.set(
+              Math.cos(a) * (w.rad + norm * 0.28),
+              0.2 + norm * 2.15,
+              Math.sin(a) * (w.rad + norm * 0.28)
+            );
+            w.mesh.scale.setScalar(0.6 + norm * 0.9);
+          }
+        }
+      }
 
       const showHP =
         e.state !== 'MORTO' &&
@@ -1450,7 +1700,13 @@ export function createEnemyManager({
           if (e.fbxMats) {
             for (const fm of e.fbxMats) {
               fm.mat.color.copy(fm.baseColor);
-              fm.mat.emissive.setHex(0x000000);
+              if (fm.baseEmissive) {
+                fm.mat.emissive.copy(fm.baseEmissive);
+                fm.mat.emissiveIntensity = fm.baseEmissiveIntensity ?? 0;
+              } else {
+                fm.mat.emissive.setHex(0x000000);
+                fm.mat.emissiveIntensity = 0;
+              }
             }
           }
           e.flashZone = null;
@@ -1638,22 +1894,49 @@ export function createEnemyManager({
         }
       }
 
-      if (e.state === 'PATRULHA' || e.state === 'INVESTIGANDO') {
-        e.growlTimer = (e.growlTimer ?? 2 + Math.random() * 4) - dt;
-        if (e.growlTimer <= 0) {
-          e.growlTimer = 4 + Math.random() * 5;
-          onEnemySound?.('growl', e.type, dist, pan);
+      const bossStandby = e.archetype === 'boss' && (!sameFloor || dist > 22);
+      if (bossStandby) {
+        // Interactive standby on Bow Helipad: breathing, scanning & periodic deck/hatch slams
+        e.bossSlamTimer = (e.bossSlamTimer ?? 5.0) - dt;
+        if (e.bossSlamAnim > 0) e.bossSlamAnim = Math.max(0, e.bossSlamAnim - animDt);
+        if (e.bossSlamTimer <= 0) {
+          e.bossSlamTimer = 4.6 + Math.random() * 2.0;
+          e.bossSlamAnim = 0.85;
+          spawnBloodBurst(pos, 5);
+          onBossSlam?.(dist, pos);
         }
+        e.root.rotation.y += Math.sin(timeSec * 0.72) * 0.42 * dt;
+      }
+
+      if (!bossStandby && (e.state === 'PATRULHA' || e.state === 'INVESTIGANDO')) {
+        if (!e.ambushWaiting) {
+          e.growlTimer = (e.growlTimer ?? 2 + Math.random() * 4) - dt;
+          if (e.growlTimer <= 0) {
+            e.growlTimer = 4 + Math.random() * 5;
+            onEnemySound?.('growl', e.type, dist, pan);
+          }
+        }
+        const litByFlash = isIlluminatedByFlashlight(pos, playerPos, flashlightOn, flashlightDir, hasLoS);
         tmpForward.set(-Math.sin(e.root.rotation.y), 0, -Math.cos(e.root.rotation.y));
-        let detected = sameFloor && hasLoS && dist <= 4.5;
-        if (!detected && sameFloor && hasLoS && dist <= detectDist && dist > 0.01) {
-          const dot = tmpForward.dot(tmpToPlayer.clone().divideScalar(dist));
-          if (dot > 0.25) detected = true;
+        let detected = false;
+        if (e.ambushWaiting) {
+          detected = sameFloor && hasLoS && (dist <= 5.8 || (litByFlash && dist <= 12.0));
+        } else {
+          detected = sameFloor && hasLoS && dist <= 4.5;
+          if (!detected && sameFloor && hasLoS && dist <= detectDist && dist > 0.01) {
+            const dot = (tmpForward.x * tmpToPlayer.x + tmpForward.z * tmpToPlayer.z) / dist;
+            if (dot > 0.25) detected = true;
+          }
+          if (!detected && e.archetype === 'berserker' && litByFlash) {
+            detected = true;
+          }
         }
         if (detected) {
+          e.ambushWaiting = false;
           e.state = 'PERSEGUINDO';
           e.investigateTarget = null;
           e.pauseTimer = 0;
+          if (e.archetype === 'berserker') e.berserkerBoostTimer = 4.0;
           if (!isParasite && !e.hissed) {
             e.hissed = true;
             onEnemySound?.('alert', e.type, dist, pan);
@@ -1662,6 +1945,8 @@ export function createEnemyManager({
             e.hissed = true;
             onParasiteAlert?.();
           }
+        } else if (e.ambushWaiting) {
+          // Stay crouched & silent in the dark until triggered
         } else if (e.state === 'INVESTIGANDO' && e.investigateTarget) {
           const dx = e.investigateTarget.x - pos.x;
           const dz = e.investigateTarget.z - pos.z;
@@ -1710,13 +1995,32 @@ export function createEnemyManager({
         }
       }
 
-      if (e.state === 'PERSEGUINDO' || e.state === 'ATACANDO') {
+      if (e.berserkerBoostTimer > 0) e.berserkerBoostTimer = Math.max(0, e.berserkerBoostTimer - dt);
+      if (e.spitCooldown > 0) e.spitCooldown = Math.max(0, e.spitCooldown - dt);
+
+      if (!bossStandby && (e.state === 'PERSEGUINDO' || e.state === 'ATACANDO')) {
         // Lose interest & investigate last known spot if player escapes far away or changes floor
         if ((!sameFloor || dist > detectDist * 2.1) && !e.damaged) {
           e.state = 'INVESTIGANDO';
           e.investigateTarget = { x: playerPos.x, z: playerPos.z };
           e.investigateTimer = 3.5;
           continue;
+        }
+
+        // Spitter ranged corrosive attack (4.0m – 13.5m with LoS)
+        if (
+          e.archetype === 'spitter' &&
+          sameFloor &&
+          hasLoS &&
+          dist >= 4.0 &&
+          dist <= 13.5 &&
+          e.spitCooldown <= 0 &&
+          !gameOver
+        ) {
+          e.spitCooldown = 3.2;
+          e.attackAnimTimer = 0.34;
+          spawnAcidProjectile(pos.x, pos.y + 1.35, pos.z, playerPos.x, playerPos.y, playerPos.z);
+          onEnemySound?.('spit', e.type, dist, pan);
         }
 
         // Keep enemy at least minDist away only on same floor with clear LoS, using wall-slide
@@ -1744,9 +2048,12 @@ export function createEnemyManager({
           if (dist > minDist || !hasLoS) {
             let mx = dist > 0.001 ? tmpToPlayer.x / dist : 0;
             let mz = dist > 0.001 ? tmpToPlayer.z / dist : -1;
-            // Subtle angled approach (strafe weave) so enemies don't move in robotic lines
-            if (dist > 3.2 && dist < 11.0) {
-              const weave = Math.sin(timeSec * (isParasite ? 3.4 : 1.7) + e.id * 1.9) * (isParasite ? 0.32 : 0.2);
+            const isErratic = e.locomotionStyle === 'erratic';
+            // Subtle angled approach (stronger zig-zag for erratic spitter/berserker)
+            if (dist > 2.6 && dist < 12.0) {
+              const weaveAmp = isErratic ? 0.56 : isParasite ? 0.32 : 0.2;
+              const weaveFreq = isErratic ? 5.1 : isParasite ? 3.4 : 1.7;
+              const weave = Math.sin(timeSec * weaveFreq + e.id * 1.9) * weaveAmp;
               const px = -mz;
               const pz = mx;
               mx += px * weave;
@@ -1755,7 +2062,11 @@ export function createEnemyManager({
               mx /= ml;
               mz /= ml;
             }
-            moveSmart(mx, mz, chaseSpd);
+            const effChaseSpd =
+              e.archetype === 'berserker' && e.berserkerBoostTimer > 0
+                ? chaseSpd * 1.45
+                : chaseSpd;
+            moveSmart(mx, mz, effChaseSpd);
             e.stepTimer = (e.stepTimer ?? 0.25) - dt;
             if (e.stepTimer <= 0) {
               e.stepTimer = isParasite ? 0.24 : 0.42;
@@ -1778,6 +2089,12 @@ export function createEnemyManager({
         pos.set(e.startX || 0, e.startY || 0, e.startZ || 0);
       }
       if (!Number.isFinite(e.root.rotation.y)) e.root.rotation.y = 0;
+
+      // Skip expensive bone/FBX matrix animation while culled far behind fog
+      if (shouldCull) {
+        culledCount++;
+        continue;
+      }
 
       const frameMoved = Math.hypot(pos.x - prevX, pos.z - prevZ);
       const instantSpeed = animDt > 0.001 ? Math.min(8, frameMoved / animDt) : 0;
@@ -1923,6 +2240,94 @@ export function createEnemyManager({
             });
             setBoneOffsets(rig.leftShoulder, THREE.MathUtils.lerp(0.04, 0.14, chaseBlend) + atkSin * 0.18 + hs.shL, 0, drop * 0.16);
             setBoneOffsets(rig.rightShoulder, THREE.MathUtils.lerp(0.08, 0.18, chaseBlend) + atkSin * 0.18 + hs.shR, 0, -drop * 0.16 - 0.08);
+          } else if (bossStandby && rig.hasBones) {
+            // Imposing Boss interactive standby: heavy breath, scanning head, periodic deck slam
+            const heavyBreath = Math.sin(timeSec * 1.95) * 0.11;
+            const scanYaw = Math.sin(timeSec * 0.85) * 0.38;
+            const slamPhase = e.bossSlamAnim > 0 ? Math.sin((e.bossSlamAnim / 0.85) * Math.PI) : 0;
+            if (rig.hips) {
+              rig.hips.bone.position.set(
+                rig.hips.restPos.x,
+                rig.hips.restPos.y - slamPhase * 0.14 + Math.abs(heavyBreath) * 0.04,
+                rig.hips.restPos.z
+              );
+              setBoneOffsets(rig.hips, slamPhase * 0.22, scanYaw * 0.25, 0);
+            }
+            setBoneOffsets(rig.spine, -0.08 + heavyBreath - slamPhase * 0.38, scanYaw * 0.45, 0);
+            setBoneOffsets(rig.spine1, -0.05 + heavyBreath * 0.9 - slamPhase * 0.28, scanYaw * 0.35, 0);
+            setBoneOffsets(rig.spine2, heavyBreath * 0.6, scanYaw * 0.25, 0);
+            setBoneOffsets(rig.neck, 0.08 + slamPhase * 0.16, scanYaw * 0.55, 0);
+            setBoneOffsets(rig.head, 0.12 - heavyBreath * 0.4 + slamPhase * 0.12, scanYaw * 0.72, 0);
+            setBoneOffsets(rig.leftUpLeg, 0.14, 0, 0.09);
+            setBoneOffsets(rig.rightUpLeg, -0.08, 0, -0.09);
+            setBoneOffsets(rig.leftLeg, -0.2, 0, 0);
+            setBoneOffsets(rig.rightLeg, -0.14, 0, 0);
+            setBoneOffsets(rig.leftShoulder, 0.12 + heavyBreath * 0.45 + slamPhase * 0.35, 0, drop * 0.18);
+            setBoneOffsets(rig.rightShoulder, 0.12 + heavyBreath * 0.45 + slamPhase * 0.35, 0, -drop * 0.18);
+            setBoneOffsets(rig.leftArm, 0.35 + slamPhase * 1.15, 0, drop - 0.18);
+            setBoneOffsets(rig.rightArm, 0.35 + slamPhase * 1.15, 0, -drop + 0.18);
+            setBoneOffsets(rig.leftForeArm, 0.48 + slamPhase * 0.5, 0, 0);
+            setBoneOffsets(rig.rightForeArm, 0.48 + slamPhase * 0.5, 0, 0);
+          } else if (e.ambushWaiting) {
+            // Silent crouched ambush posture in the dark
+            if (rig.hips) {
+              rig.hips.bone.position.set(rig.hips.restPos.x, rig.hips.restPos.y - 0.42, rig.hips.restPos.z);
+              setBoneOffsets(rig.hips, 0.16, 0, 0);
+            }
+            setBoneOffsets(rig.spine, -0.34 + breath * 0.5, 0, 0);
+            setBoneOffsets(rig.spine1, -0.24, 0, 0);
+            setBoneOffsets(rig.neck, 0.24, 0, 0);
+            setBoneOffsets(rig.head, 0.26 + Math.sin(timeSec * 0.9 + e.id) * 0.06, Math.sin(timeSec * 0.5 + e.id) * 0.2, 0);
+            setBoneOffsets(rig.leftUpLeg, 0.85, 0, 0.12);
+            setBoneOffsets(rig.rightUpLeg, 0.85, 0, -0.12);
+            setBoneOffsets(rig.leftLeg, -1.25, 0, 0);
+            setBoneOffsets(rig.rightLeg, -1.25, 0, 0);
+            setBoneOffsets(rig.leftArm, 0.72, 0, drop - 0.1);
+            setBoneOffsets(rig.rightArm, 0.72, 0, -drop + 0.1);
+            setBoneOffsets(rig.leftForeArm, 0.82, 0, 0);
+            setBoneOffsets(rig.rightForeArm, 0.82, 0, 0);
+          } else if (locoStyle === 'erratic') {
+            // Jittery, twitching erratic gait (spitter / berserker)
+            const erPhase = e.walkCycle * 1.12;
+            const twitch = Math.sin(timeSec * 13.0 + e.id * 3.1) * 0.13;
+            const asym = Math.sin(erPhase * 0.5 + e.id) * 0.1;
+            const hipSway = Math.sin(erPhase) * 0.15 * Math.min(1.25, moveBlend);
+            if (rig.hips) {
+              const stepBounce = Math.abs(Math.sin(erPhase)) * 0.055 * Math.min(1.25, moveBlend);
+              rig.hips.bone.position.set(
+                rig.hips.restPos.x + hipSway * 0.4,
+                rig.hips.restPos.y + stepBounce,
+                rig.hips.restPos.z
+              );
+              setBoneOffsets(rig.hips, 0.06, Math.sin(erPhase) * 0.18 * moveBlend + asym, hipSway * 0.55);
+            }
+            const legAmp = 0.74 * moveBlend;
+            setBoneOffsets(rig.leftUpLeg, Math.sin(erPhase) * legAmp, 0, 0);
+            setBoneOffsets(rig.rightUpLeg, Math.sin(erPhase + Math.PI) * legAmp, 0, 0);
+            setBoneOffsets(rig.leftLeg, -Math.max(0, Math.sin(erPhase - 0.45)) * (0.85 * moveBlend), 0, 0);
+            setBoneOffsets(rig.rightLeg, -Math.max(0, Math.sin(erPhase + Math.PI - 0.45)) * (0.85 * moveBlend), 0, 0);
+            setBoneOffsets(rig.leftFoot, Math.cos(erPhase - 0.3) * 0.25 * moveBlend, 0, 0);
+            setBoneOffsets(rig.rightFoot, Math.cos(erPhase + Math.PI - 0.3) * 0.25 * moveBlend, 0, 0);
+
+            const hunch = THREE.MathUtils.lerp(-0.18, -0.34, chaseBlend);
+            const torsoPitch = hunch + breath + flinchAmt * 0.45 - atkSin * 0.45 + hs.pitch;
+            const torsoRoll = twitch * 0.65 + asym + hs.roll;
+            setBoneOffsets(rig.spine, torsoPitch * 0.45, hs.yaw * 0.4, torsoRoll * 0.5);
+            setBoneOffsets(rig.spine1, torsoPitch * 0.35, hs.yaw * 0.35, torsoRoll * 0.35);
+            setBoneOffsets(rig.spine2, torsoPitch * 0.2, twitch * 0.5, 0);
+            setBoneOffsets(rig.neck, 0.08 + e.headTrackPitch * 0.4 + hs.headPitch * 0.4, e.headTrackYaw * 0.4 + twitch + hs.headYaw * 0.4, twitch * 0.5);
+            setBoneOffsets(rig.head, 0.1 + e.headTrackPitch * 0.6 + hs.headPitch * 0.65, e.headTrackYaw * 0.6 - twitch * 0.85 + hs.headYaw * 0.65, -torsoRoll * 0.6);
+
+            applyEnemyArmChain(rig, {
+              isChasing: chaseBlend > 0.35,
+              speedNorm: Math.max(0.25, moveBlend),
+              walkCycle: erPhase - 0.28,
+              atkSin,
+              breath: breath + twitch * 0.4,
+              flinchAmt,
+            });
+            setBoneOffsets(rig.leftShoulder, 0.14 + twitch * 0.5 + atkSin * 0.2 + hs.shL, 0, drop * 0.16);
+            setBoneOffsets(rig.rightShoulder, 0.06 - twitch * 0.5 + atkSin * 0.2 + hs.shR, 0, -drop * 0.16);
           } else {
             // Aggressive predator (brute / stalker / boss): deep forward lean, wide strides, phase-lagged arms
             const pPhase = e.walkCycle;
@@ -2017,6 +2422,11 @@ export function createEnemyManager({
       crushParticles[i].life = 0;
       crushParticles[i].mesh.visible = false;
     }
+    for (let i = 0; i < acidProjectiles.length; i++) {
+      acidProjectiles[i].active = false;
+      acidProjectiles[i].mesh.visible = false;
+    }
+    culledCount = 0;
     nextId = 1;
     activeBoss = null;
     spawnInitialEnemies();
@@ -2028,6 +2438,8 @@ export function createEnemyManager({
       type: e.type,
       archetype: e.archetype,
       locomotionStyle: e.locomotionStyle,
+      ambushWaiting: Boolean(e.ambushWaiting),
+      culled: Boolean(e.culled),
       ragdollActive: Boolean(e.ragdoll?.active),
       ragdollSettled: Boolean(e.ragdoll?.settled),
       state: e.state,
@@ -2250,6 +2662,15 @@ export function createEnemyManager({
     endBossCutscene,
     getBossSnapshot,
     getThreatLevel,
+    getSummaryStats: () => ({
+      total: enemies.length,
+      culledCount,
+      spitterProjectilesActive: acidProjectiles.reduce((acc, a) => acc + (a.active ? 1 : 0), 0),
+      archetypes: [...new Set(enemies.map((e) => e.archetype))],
+      locomotionStyles: [...new Set(enemies.map((e) => e.locomotionStyle))],
+      poolArchetypes: [...new Set(SPAWN_POOL.map((s) => s.archetype))],
+      poolLocomotionStyles: [...new Set(SPAWN_POOL.map((s) => s.locomotionStyle).filter(Boolean))],
+    }),
     getLoadedEnemyTemplates: () => Object.keys(enemyModelTemplates),
     getTemplateInfo: () => {
       const info = {};

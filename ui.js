@@ -1,7 +1,7 @@
 // UI & Modal Manager: Start Menu, Pause, Remappable Controls, Audio/Graphics Settings,
 // Inventory, Safe Keypad, Fuse Panel, HUD, Game Over, Mission Complete & Local Records
 
-import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=29';
+import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE, getResolvedItemDef } from './puzzles.js?v=30';
 
 const GFX_STORAGE_KEY = 'cold_cargo_gfx_v1';
 const CONTROLS_STORAGE_KEY = 'cold_cargo_controls_v1';
@@ -674,6 +674,10 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   const elBtnToggleHudPause = document.getElementById('btn-toggle-hud-pause');
   const elBtnToggleHudGfx = document.getElementById('btn-toggle-hud-gfx');
   let currentHudHidden = false;
+  let currentSafeCode = SAFE_CODE;
+  function setRunSafeCode(code) {
+    if (typeof code === 'string' && /^\d{4}$/.test(code)) currentSafeCode = code;
+  }
   let lastDamageVignette = -1;
   let lastColdVignette = -1;
   let lastPromptText = null;
@@ -1136,7 +1140,7 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     } else {
       elInventoryEmpty.classList.add('hidden');
       for (const itemId of items) {
-        const def = ITEM_DEFS[itemId];
+        const def = getResolvedItemDef(itemId, currentSafeCode) || ITEM_DEFS[itemId];
         if (!def) continue;
         const isNote = itemId.startsWith('note_');
         const card = document.createElement('div');
@@ -1173,14 +1177,23 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   }
 
   function openNoteReader(noteId) {
-    const def = ITEM_DEFS[noteId];
+    const def = getResolvedItemDef(noteId, currentSafeCode) || ITEM_DEFS[noteId];
     if (!def || !elNoteReaderModal) return;
     elNoteReaderTitle.textContent = def.name;
     elNoteReaderBody.innerHTML = '';
-    const lines = Array.isArray(def.lines) && def.lines.length > 0 ? def.lines : [def.desc];
-    for (const line of lines.slice(0, 4)) {
+    const bodyLines = typeof def.body === 'string' && def.body.trim().length > 0
+      ? def.body.split('\n')
+      : Array.isArray(def.lines) && def.lines.length > 0
+      ? def.lines
+      : [def.desc];
+    for (const line of bodyLines) {
       const p = document.createElement('p');
-      p.textContent = line;
+      if (line.trim() === '') {
+        p.className = 'note-gap';
+        p.innerHTML = '&nbsp;';
+      } else {
+        p.textContent = line;
+      }
       elNoteReaderBody.appendChild(p);
     }
     elNoteReaderModal.classList.remove('hidden');
@@ -1246,7 +1259,7 @@ const elWeaponSlots = document.getElementById('weapon-slots');
       return;
     }
     if (key === 'OK') {
-      if (keypadInput === SAFE_CODE) {
+      if (keypadInput === currentSafeCode) {
         elKeypadStatus.textContent = 'CÓDIGO ACEITO! CARTÃO LIBERADO.';
         elKeypadStatus.className = 'modal-status ok';
         setTimeout(() => {
@@ -1276,7 +1289,7 @@ const elWeaponSlots = document.getElementById('weapon-slots');
 
   function openFusePanel(inventorySet) {
     fuseStep = 0;
-    elFuseStatus.textContent = 'Encaixe na ordem: AZUL → VERMELHO → VERDE';
+    elFuseStatus.textContent = 'Encaixe na ordem: VERDE → AZUL → VERMELHO';
     elFuseStatus.className = 'modal-status';
     elFuseButtons.innerHTML = '';
 
@@ -1819,6 +1832,7 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     showStorySubtitle,
     openKeypad,
     openFusePanel,
+    setRunSafeCode,
     closeModals,
     handleKeypadDigit,
     handleRebindKey,

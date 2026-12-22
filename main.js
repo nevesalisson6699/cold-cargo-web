@@ -2,17 +2,19 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=29';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=29';
-import { createCharacterTexturePack } from './textures.js?v=29';
+import { AudioEngine } from './audio.js?v=30';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=30';
+import { createCharacterTexturePack } from './textures.js?v=30';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=29';
-import { createEnemyManager } from './enemies.js?v=29';
-import { createGamepadManager } from './gamepad.js?v=29';
+  generateSafeCode,
+  randomizePickupPositions,
+} from './puzzles.js?v=30';
+import { createEnemyManager } from './enemies.js?v=30';
+import { createGamepadManager } from './gamepad.js?v=30';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +32,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=29';
+} from './ui.js?v=30';
 
-const APP_VERSION = '18.0';
-const APP_BUILD = 29;
-console.log('[COLD CARGO] v18.0 — Alojamento inundado, sala de bombas, eventos de tensao e otimizacoes');
+const APP_VERSION = '18.1';
+const APP_BUILD = 30;
+console.log('[COLD CARGO] v18.1 — Fix fusiveis/notas, randomizacao, novos inimigos, boss interativo e nevoa silent hill');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -140,8 +142,9 @@ const camera = new THREE.PerspectiveCamera(
   60,
   window.innerWidth / window.innerHeight,
   0.1,
-  750
+  135
 );
+let lastCamFar = 135;
 scene.add(camera);
 
 // Flashlight kept always mounted & visible to prevent WebGL shader recompilation on toggle
@@ -640,7 +643,7 @@ function loadPlayerRiggedFbx() {
     fbxManager.setURLModifier((url) => (/\.(png|jpe?g|tga|bmp|webp)(\?.*)?$/i.test(url) ? TINY_PNG_DATA_URI : url));
     const fbxLoader = new FBXLoader(fbxManager);
     const texLoader = new THREE.TextureLoader();
-    const tex = texLoader.load('./assets/textures/player/player.png?v=29', (loadedTex) => {
+    const tex = texLoader.load('./assets/textures/player/player.png?v=30', (loadedTex) => {
       const recolored = createCoastGuardPlayerTexture(loadedTex.image, maxAniso);
       if (recolored) {
         playerCoastGuardTex = recolored;
@@ -656,7 +659,7 @@ function loadPlayerRiggedFbx() {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
 
-    fetch('./assets/models/player/player.fbx?v=29')
+    fetch('./assets/models/player/player.fbx?v=30')
       .then((res) => {
         if (!res.ok) throw new Error('Player FBX HTTP ' + res.status);
         return res.arrayBuffer();
@@ -1116,7 +1119,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=29`,
+        `${path}?v=30`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -1130,7 +1133,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=29')
+    fetch('./assets/models/manifest.json?v=30')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1217,6 +1220,37 @@ function getPickupRingMat(hex) {
   }
   return m;
 }
+// Per-run randomization state (safeCode + non-critical pickup positions)
+let runState = {
+  safeCode: generateSafeCode(),
+  pickupPositions: null,
+};
+const pickupProbePos = new THREE.Vector3();
+
+function applyPickupPositions(positionsMap) {
+  const code = typeof runState.safeCode === 'string' && /^\d{4}$/.test(runState.safeCode) ? runState.safeCode : '4827';
+  const baseSpecs = createWorldItemSpecs();
+  const baseById = new Map(baseSpecs.map((s) => [s.id, s]));
+  for (let i = 0; i < pickups.length; i++) {
+    const p = pickups[i];
+    if (p.id === 'pickup_note_1') p.label = `NOTA 1 (${code.slice(0, 2)}__)`;
+    if (p.id === 'pickup_note_2') p.label = `NOTA 2 (__${code.slice(2, 4)})`;
+    if (p.type === 'weapon' || p.type === 'item') continue;
+    const saved = positionsMap && positionsMap[p.id];
+    const base = baseById.get(p.id);
+    const tx = saved && Number.isFinite(saved.x) ? saved.x : base ? base.x : p.x;
+    const ty = saved && Number.isFinite(saved.y) ? saved.y : base ? base.y || 0 : p.y || 0;
+    const tz = saved && Number.isFinite(saved.z) ? saved.z : base ? base.z : p.z;
+    pickupProbePos.set(tx, ty, tz);
+    shipMap.resolveHorizontalCollision(pickupProbePos, 0.35);
+    const floorY = shipMap.getFloorHeight(pickupProbePos.x, pickupProbePos.z, ty);
+    p.x = pickupProbePos.x;
+    p.y = Number.isFinite(floorY) ? floorY : ty;
+    p.z = pickupProbePos.z;
+    p.mesh.position.set(p.x, p.y, p.z);
+  }
+}
+
 function buildPickups() {
   if (pickups.length > 0) {
     for (let i = 0; i < pickups.length; i++) {
@@ -1225,10 +1259,18 @@ function buildPickups() {
       p.mesh.visible = true;
       p.mesh.rotation.y = 0;
     }
+    if (!runState.pickupPositions) {
+      const rand = randomizePickupPositions(createWorldItemSpecs(), null);
+      runState.pickupPositions = rand.positionsMap;
+    }
+    applyPickupPositions(runState.pickupPositions);
     return;
   }
 
-  for (const spec of createWorldItemSpecs()) {
+  const rand = randomizePickupPositions(createWorldItemSpecs(), runState.pickupPositions);
+  runState.pickupPositions = rand.positionsMap;
+
+  for (const spec of rand.specs) {
     const group = new THREE.Group();
     group.position.set(spec.x, spec.y || 0, spec.z);
 
@@ -1741,6 +1783,8 @@ const ui = createUI({
 });
 
 ui.syncSettingsUI(audio.getSettings(), graphicsSettings);
+ui.setRunSafeCode?.(runState.safeCode);
+applyPickupPositions(runState.pickupPositions);
 
 // ---------------------------------------------------------------------------
 // Save / Load System (Autosave + 3 Manual Slots, localStorage try/catch)
@@ -1755,9 +1799,13 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v18.0',
+    version: 'v18.1',
     timestamp: Date.now(),
     difficulty,
+    runState: {
+      safeCode: runState.safeCode,
+      pickupPositions: runState.pickupPositions ? { ...runState.pickupPositions } : null,
+    },
     sector: currentSector,
     floor: getFloorLevel(playerGroup.position.y),
     player: {
@@ -1844,6 +1892,18 @@ function loadGameFromSlot(slotId) {
   }
 
   resetGame();
+
+  // Restore per-run randomization state (safeCode + pickup positions)
+  if (data.runState && typeof data.runState === 'object') {
+    if (typeof data.runState.safeCode === 'string' && /^\d{4}$/.test(data.runState.safeCode)) {
+      runState.safeCode = data.runState.safeCode;
+    }
+    if (data.runState.pickupPositions && typeof data.runState.pickupPositions === 'object') {
+      runState.pickupPositions = { ...data.runState.pickupPositions };
+    }
+    ui.setRunSafeCode?.(runState.safeCode);
+    applyPickupPositions(runState.pickupPositions);
+  }
 
   // Player transform & vitals (validated against NaN)
   const px = Number.isFinite(data.player.x) ? data.player.x : 0;
@@ -2450,6 +2510,10 @@ function resetGame() {
 
   shipMap.resetDoorsAndVisuals();
   shipMap.interactables.safe.ledMat.color.setHex(0xff9f1c);
+  runState.safeCode = generateSafeCode();
+  const nextRand = randomizePickupPositions(createWorldItemSpecs(), null);
+  runState.pickupPositions = nextRand.positionsMap;
+  ui.setRunSafeCode?.(runState.safeCode);
   buildPickups();
   enemyManager.setDifficulty(difficultyPreset);
   enemyManager.reset();
@@ -4268,14 +4332,17 @@ function animate(now) {
   shipRollDeg = Number(THREE.MathUtils.radToDeg(rollRad).toFixed(2));
 
   // Weather & audio environment (fog controlled solely by shipMap.update)
-  shipMap.update(dt, shipTime, isIndoors, graphicsSettings.quality, () => audio.playThunder(), playerGroup.position.y, () => audio.playHullCreak?.());
+  shipMap.update(dt, shipTime, isIndoors, graphicsSettings.quality, () => audio.playThunder(), playerGroup.position.y, () => audio.playHullCreak?.(), currentEnvZone);
   audio.updateEnvironment(isIndoors, generatorActive, currentEnvZone);
 
-  // Camera over-the-shoulder + 3-ray collision + snap
+  // Camera far plane coherent with Silent Hill FogExp2 (avoids pointless overdraw)
+  const targetCamFar = isIndoors ? 80 : 135;
+  camera.far = THREE.MathUtils.lerp(camera.far, targetCamFar, Math.min(1, dt * 3));
   const targetFov = isAiming ? 42 : 60;
   currentFov = THREE.MathUtils.lerp(currentFov, targetFov, Math.min(1, dt * 10));
-  if (Math.abs(camera.fov - currentFov) > 0.02) {
+  if (Math.abs(camera.fov - currentFov) > 0.02 || Math.abs(camera.far - lastCamFar) > 0.5) {
     camera.fov = currentFov;
+    lastCamFar = camera.far;
     camera.updateProjectionMatrix();
   }
 
@@ -4526,7 +4593,17 @@ function animate(now) {
   }
 
   // Enemies & interactions
-  const enemyInteract = enemyManager.update(dt, playerGroup.position, camera, shipTime, gameOver || missionComplete);
+  const enemyInteract = enemyManager.update(dt, playerGroup.position, camera, shipTime, gameOver || missionComplete, {
+    flashlightOn,
+    flashlightDir: tmpFlashDir,
+    isIndoors,
+    onBossSlam: (dist) => {
+      audio.playBossSlam?.(dist, 0);
+      if (dist < 35) {
+        triggerShake(Math.min(0.11, 0.03 + (1 - dist / 35) * 0.08), 0.3);
+      }
+    },
+  });
   activeInteract = computeBestInteraction(enemyInteract);
   ui.setInteractPrompt(gameOver || missionComplete ? null : activeInteract);
 
@@ -4677,6 +4754,11 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       appVersion: APP_VERSION,
       appBuild: APP_BUILD,
       fps: Math.round(fpsSmoothed),
+      safeCode: runState.safeCode,
+      cameraFar: Number(camera.far.toFixed(1)),
+      fogDensity: Number(fog.density.toFixed(4)),
+      enemyStats: enemyManager.getSummaryStats?.() || null,
+      culledEnemies: enemyManager.getSummaryStats?.().culledCount || 0,
       hudHidden: Boolean(graphicsSettings.hudHidden),
       flashlightIntensity: flashlight.intensity,
       flashlightVisible: flashlight.visible,
@@ -4822,6 +4904,16 @@ Object.defineProperty(window, '__COLD_CARGO__', {
         pointerLocked = true;
         intentionalPointerUnlock = false;
         document.dispatchEvent(new Event('pointerlockchange'));
+      };
+      snapshot.openNoteReader = (noteId) => ui.openNoteReader(noteId);
+      snapshot.openFusePanel = () => ui.openFusePanel(inventory);
+      snapshot.startNewRun = () => resetGame();
+      snapshot.getSafeCode = () => runState.safeCode;
+      snapshot.openKeypad = () => ui.openKeypad();
+      snapshot.submitKeypad = (code) => {
+        ui.openKeypad();
+        for (const ch of String(code)) ui.handleKeypadDigit(ch);
+        ui.handleKeypadDigit('OK');
       };
     }
     return snapshot;

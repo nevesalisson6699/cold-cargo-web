@@ -4,8 +4,8 @@
 // Level 2 (Y=8.4): Captain's Bridge / Passadiço (Panoramic windows, Helm, Console, Distress Radio)
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { WORLD_OBJECT_SPECS } from './puzzles.js?v=29';
-import { createTexturePack } from './textures.js?v=29';
+import { WORLD_OBJECT_SPECS } from './puzzles.js?v=30';
+import { createTexturePack } from './textures.js?v=30';
 
 export const MAP_BOUNDS = { minX: -22, maxX: 22, minZ: -64, maxZ: 34 };
 export const LEVEL_HEIGHTS = [0.0, 4.2, 8.4];
@@ -1914,16 +1914,39 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     updateHelicopter(0, false, 0, 0);
   }
 
-  function update(dt, timeSec, isIndoors, graphicsQuality, onThunder, playerY = 0, onHullCreak = null) {
+  const fogColorOut = new THREE.Color(0x04080f);
+  const fogColorIn = new THREE.Color(0x05090e);
+  const fogColorFreezer = new THREE.Color(0x061018);
+  const fogColorFlooded = new THREE.Color(0x040b0e);
+  const fogColorPumps = new THREE.Color(0x090605);
+
+  function update(dt, timeSec, isIndoors, graphicsQuality, onThunder, playerY = 0, onHullCreak = null, envZone = null) {
     // Slide doors horizontally along wall axis
     for (const d of Object.values(doors)) {
       if (d.isEW) d.panel.position.z = THREE.MathUtils.lerp(d.panel.position.z, d.targetSlide, Math.min(1, dt * 7));
       else d.panel.position.x = THREE.MathUtils.lerp(d.panel.position.x, d.targetSlide, Math.min(1, dt * 7));
     }
 
-    const baseOut = graphicsQuality === 'low' ? 0.015 : graphicsQuality === 'high' ? 0.02 : 0.018;
-    const targetFog = isIndoors ? (generatorActive ? 0.009 : 0.013) : baseOut;
+    // Silent Hill-style atmospheric fog per sector/weather (lighter on spotlighted bow arena)
+    const baseOut = graphicsQuality === 'low' ? 0.024 : graphicsQuality === 'high' ? 0.032 : 0.029;
+    let targetFog = isIndoors ? (generatorActive ? 0.017 : 0.022) : baseOut;
+    let targetFogColor = isIndoors ? fogColorIn : fogColorOut;
+    if (isIndoors) {
+      if (envZone === 'freezer') {
+        targetFog += 0.009;
+        targetFogColor = fogColorFreezer;
+      } else if (envZone === 'flooded') {
+        targetFog += 0.008;
+        targetFogColor = fogColorFlooded;
+      } else if (envZone === 'pumps') {
+        targetFog += 0.006;
+        targetFogColor = fogColorPumps;
+      }
+    } else if (heliLightsActive) {
+      targetFog *= 0.78;
+    }
     scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, targetFog, Math.min(1, dt * 4));
+    scene.fog.color.lerp(targetFogColor, Math.min(1, dt * 3));
     hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, isIndoors ? (generatorActive ? BASE_HEMI_IN_ON : BASE_HEMI_IN_OFF) : BASE_HEMI_OUT, Math.min(1, dt * 4));
     deckLight.intensity = THREE.MathUtils.lerp(deckLight.intensity, isIndoors ? 6 : 22, Math.min(1, dt * 4));
 

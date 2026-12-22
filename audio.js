@@ -3,23 +3,23 @@
 const AUDIO_STORAGE_KEY = 'cold_cargo_audio_v1';
 
 const SAMPLE_PATHS = {
-  pistol: './assets/audio/weapons/pistol.mp3?v=29',
-  shotgun: './assets/audio/weapons/shotgun.mp3?v=29',
-  smg: './assets/audio/weapons/smg.mp3?v=29',
-  rifle: './assets/audio/weapons/rifle.mp3?v=29',
-  reload: './assets/audio/weapons/reload.mp3?v=29',
-  empty: './assets/audio/weapons/empty.mp3?v=29',
-  knife: './assets/audio/weapons/knife.mp3?v=29',
-  bat: './assets/audio/weapons/bat.mp3?v=29',
-  zombie_attack: './assets/audio/sfx/zombie_attack.mp3?v=29',
-  zombie_hurt: './assets/audio/sfx/zombie_hurt.mp3?v=29',
-  zombie_death: './assets/audio/sfx/zombie_death.mp3?v=29',
-  zombie_growl: './assets/audio/sfx/zombie_growl.mp3?v=29',
-  zombie_scream: './assets/audio/sfx/zombie_scream.mp3?v=29',
-  zombie_crawler: './assets/audio/sfx/zombie_crawler.mp3?v=29',
-  bullet_hit: './assets/audio/sfx/bullet_hit.mp3?v=29',
-  flashlight_click: './assets/audio/sfx/flashlight_click.mp3?v=29',
-  ammo_pickup: './assets/audio/sfx/ammo_pickup.mp3?v=29',
+  pistol: './assets/audio/weapons/pistol.mp3?v=30',
+  shotgun: './assets/audio/weapons/shotgun.mp3?v=30',
+  smg: './assets/audio/weapons/smg.mp3?v=30',
+  rifle: './assets/audio/weapons/rifle.mp3?v=30',
+  reload: './assets/audio/weapons/reload.mp3?v=30',
+  empty: './assets/audio/weapons/empty.mp3?v=30',
+  knife: './assets/audio/weapons/knife.mp3?v=30',
+  bat: './assets/audio/weapons/bat.mp3?v=30',
+  zombie_attack: './assets/audio/sfx/zombie_attack.mp3?v=30',
+  zombie_hurt: './assets/audio/sfx/zombie_hurt.mp3?v=30',
+  zombie_death: './assets/audio/sfx/zombie_death.mp3?v=30',
+  zombie_growl: './assets/audio/sfx/zombie_growl.mp3?v=30',
+  zombie_scream: './assets/audio/sfx/zombie_scream.mp3?v=30',
+  zombie_crawler: './assets/audio/sfx/zombie_crawler.mp3?v=30',
+  bullet_hit: './assets/audio/sfx/bullet_hit.mp3?v=30',
+  flashlight_click: './assets/audio/sfx/flashlight_click.mp3?v=30',
+  ammo_pickup: './assets/audio/sfx/ammo_pickup.mp3?v=30',
 };
 
 const DEFAULT_AUDIO_SETTINGS = {
@@ -109,7 +109,7 @@ export class AudioEngine {
           // Silent fallback to procedural Web Audio
         });
     }
-    this._radioManifestPromise = fetch('./assets/audio/radio/manifest.json?v=29')
+    this._radioManifestPromise = fetch('./assets/audio/radio/manifest.json?v=30')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         this.radioManifest = data && typeof data === 'object' ? data : { voices: {} };
@@ -1367,6 +1367,8 @@ export class AudioEngine {
         this._thump({ f0: 118, f1: 32, dur: 0.32, gain: 0.36 * vol, type: 'sawtooth', bus });
       } else if (kind === 'step') {
         this.playEnemyStep(enemyType, dist, pan);
+      } else if (kind === 'spit') {
+        this.playAcidSpit(dist, pan);
       } else if (kind === 'attack') {
         if (!this._ready('eattack', 350)) return;
         if (this.playSample('zombie_attack', { gain: 0.55 * vol, bus, jitter: 0.04 })) return;
@@ -1577,8 +1579,8 @@ export class AudioEngine {
       let decoded = this.radioBuffers.get(id) || null;
       if (!decoded) {
         const candidates = manifestEntry
-          ? [`./assets/audio/radio/${manifestEntry}?v=29`]
-          : [`./assets/audio/radio/${id}.ogg?v=29`, `./assets/audio/radio/${id}.mp3?v=29`];
+          ? [`./assets/audio/radio/${manifestEntry}?v=30`]
+          : [`./assets/audio/radio/${id}.ogg?v=30`, `./assets/audio/radio/${id}.mp3?v=30`];
         for (const url of candidates) {
           try {
             const res = await fetch(url);
@@ -1678,6 +1680,35 @@ export class AudioEngine {
         osc.stop(now + 1.28);
       }
       this._noiseBurst({ dur: 1.1, freq: 360, q: 1.8, gain: 0.24, type: 'bandpass', bus: this.sfxGain });
+    } catch {
+      // Ignore
+    }
+  }
+
+  playAcidSpit(dist = 6, pan = 0) {
+    try {
+      if (!this.ctx || this.ctx.state !== 'running') return;
+      if (!this._ready('spit', 280)) return;
+      const vol = this._distGain(dist);
+      const bus = this._panBus(pan);
+      this._noiseBurst({ dur: 0.34, freq: 1650, q: 1.6, gain: 0.22 * vol, type: 'bandpass', bus });
+      this._noiseBurst({ dur: 0.22, freq: 3100, q: 2.2, gain: 0.14 * vol, type: 'highpass', bus });
+      this._thump({ f0: 210, f1: 72, dur: 0.16, gain: 0.18 * vol, type: 'triangle', bus });
+    } catch {
+      // Ignore
+    }
+  }
+
+  playBossSlam(dist = 12, pan = 0) {
+    try {
+      if (!this.ctx || this.ctx.state !== 'running') return;
+      if (!this._ready('bossslam', 1200)) return;
+      const vol = Math.max(0.08, Math.min(1, 1.25 - dist / 42));
+      const bus = this._panBus(pan);
+      this._thump({ f0: 88, f1: 22, dur: 0.65, gain: 0.45 * vol, type: 'sawtooth', bus });
+      this._noiseBurst({ dur: 0.42, freq: 420, q: 0.9, gain: 0.28 * vol, type: 'bandpass', bus });
+      this._noiseBurst({ dur: 0.28, freq: 1180, q: 2.4, gain: 0.14 * vol, type: 'bandpass', bus: this._echoBus(false) });
+      this.playSample('zombie_growl', { gain: 0.38 * vol, rate: 0.56, jitter: 0.04, bus });
     } catch {
       // Ignore
     }
