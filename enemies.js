@@ -1,7 +1,7 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + Rigged PSX FBX models
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { createCharacterTexturePack } from './textures.js?v=16';
+import { createCharacterTexturePack } from './textures.js?v=17';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -151,10 +151,14 @@ export function createEnemyManager({
     leftLeg: /leftleg$/i,
     rightUpLeg: /rightupleg$/i,
     rightLeg: /rightleg$/i,
+    leftShoulder: /leftshoulder$/i,
     leftArm: /leftarm$/i,
     leftForeArm: /leftforearm$/i,
+    leftHand: /lefthand$/i,
+    rightShoulder: /rightshoulder$/i,
     rightArm: /rightarm$/i,
     rightForeArm: /rightforearm$/i,
+    rightHand: /righthand$/i,
   };
 
   function buildRigBinding(clone) {
@@ -210,12 +214,37 @@ export function createEnemyManager({
 
   function applyIdleHorrorPose(rig) {
     if (!rig || !rig.hasBones) return;
+    const drop = rig.armDrop;
     setBoneOffsets(rig.spine, -0.06, 0, 0);
     setBoneOffsets(rig.spine1, -0.04, 0, 0);
-    setBoneOffsets(rig.leftArm, 0.18, 0, rig.armDrop);
-    setBoneOffsets(rig.rightArm, 0.18, 0, -rig.armDrop);
-    setBoneOffsets(rig.leftForeArm, 0.48, 0, 0);
-    setBoneOffsets(rig.rightForeArm, 0.48, 0, 0);
+    setBoneOffsets(rig.leftShoulder, 0.04, 0, drop * 0.16);
+    setBoneOffsets(rig.rightShoulder, 0.04, 0, -drop * 0.16);
+    setBoneOffsets(rig.leftArm, 0.18, 0, drop);
+    setBoneOffsets(rig.rightArm, 0.18, 0, -drop);
+    setBoneOffsets(rig.leftForeArm, 0.44, 0, 0);
+    setBoneOffsets(rig.rightForeArm, 0.44, 0, 0);
+    setBoneOffsets(rig.leftHand, 0.08, 0, 0);
+    setBoneOffsets(rig.rightHand, 0.08, 0, 0);
+  }
+
+  // Full arm chain (shoulder -> arm -> forearm -> hand) rebuilt from rest pose.
+  // Positive pitch swings forward (-Z); armDrop keeps upper arms beside the torso.
+  function applyEnemyArmChain(rig, { isChasing, speedNorm, walkCycle, atkSin, breath, flinchAmt }) {
+    const drop = rig.armDrop;
+    const armSwing = Math.sin(walkCycle) * (0.26 + 0.5 * speedNorm);
+    const breathArm = breath * 0.6;
+    const shoulderPitch = (isChasing ? 0.16 : 0.04) + atkSin * 0.2 + breathArm * 0.3 + flinchAmt * 0.12;
+    setBoneOffsets(rig.leftShoulder, shoulderPitch, 0, drop * 0.16);
+    setBoneOffsets(rig.rightShoulder, shoulderPitch, 0, -drop * 0.16);
+    const baseArmPitch = (isChasing ? 0.72 : 0.18) + breathArm;
+    setBoneOffsets(rig.leftArm, baseArmPitch - armSwing + atkSin * 1.02, 0, drop - atkSin * 0.2);
+    setBoneOffsets(rig.rightArm, baseArmPitch + armSwing + atkSin * 0.96, 0, -drop + atkSin * 0.2);
+    const elbowBend = (isChasing ? 0.82 : 0.44) + atkSin * 0.26 + Math.abs(armSwing) * 0.1;
+    setBoneOffsets(rig.leftForeArm, elbowBend, 0, 0);
+    setBoneOffsets(rig.rightForeArm, elbowBend, 0, 0);
+    const wristPitch = (isChasing ? 0.16 : 0.08) + atkSin * 0.22;
+    setBoneOffsets(rig.leftHand, wristPitch, 0, 0);
+    setBoneOffsets(rig.rightHand, wristPitch, 0, 0);
   }
 
   function setBoneOffsets(entry, pitch = 0, yaw = 0, roll = 0) {
@@ -1492,7 +1521,12 @@ export function createEnemyManager({
 
       // Animation: FBX (Mixamo bones / mixer + root-group motion) or procedural fallback
       if (e.fbxRoot) {
-        if (e.mixer) {
+        // Only drive the mixer when an action is actually playing; otherwise use the
+        // procedural bone chain (the raw FBX clips are single static poses).
+        const mixerRunning = Boolean(
+          e.mixer && e.actions && Object.values(e.actions).some((a) => a && a.isRunning && a.isRunning())
+        );
+        if (mixerRunning) {
           e.mixer.update(animDt);
           // Neutralize horizontal root motion on hips so visual stays locked to hitbox
           if (e.rig?.hips) {
@@ -1531,15 +1565,16 @@ export function createEnemyManager({
           const headYaw = isChasing ? 0 : Math.sin(timeSec * 1.1 + e.id * 1.7) * 0.24;
           setBoneOffsets(rig.head, (isChasing ? 0.14 : 0.03) + flinchAmt * 0.2, headYaw, 0);
 
-          // Arms & forearms: never A-pose! Relaxed lowered arms with clear counter-swing & attack slash
-          const drop = rig.armDrop;
-          const armSwing = Math.sin(e.walkCycle) * (0.28 + 0.52 * speedNorm);
-          const chaseRaise = isChasing ? 0.78 : 0.2;
-          setBoneOffsets(rig.leftArm, chaseRaise - armSwing + atkSin * 1.18, 0, drop - atkSin * 0.24);
-          setBoneOffsets(rig.rightArm, chaseRaise + armSwing + atkSin * 1.08, 0, -drop + atkSin * 0.24);
-          const elbowBend = (isChasing ? 0.8 : 0.48) + atkSin * 0.48;
-          setBoneOffsets(rig.leftForeArm, elbowBend, 0, 0);
-          setBoneOffsets(rig.rightForeArm, elbowBend, 0, 0);
+          // Full arm chain: shoulder, upper arm, elbow and wrist move together and
+          // counter-swing naturally while idling, walking, chasing and attacking.
+          applyEnemyArmChain(rig, {
+            isChasing,
+            speedNorm,
+            walkCycle: e.walkCycle,
+            atkSin,
+            breath,
+            flinchAmt,
+          });
         }
 
         // Root-group motion reinforcement (drives both rigged and static FBX meshes)
@@ -1716,13 +1751,18 @@ export function createEnemyManager({
       const rig = preview.rig;
       const breath = Math.sin(timeSec * 1.9) * 0.045;
       const sway = Math.sin(timeSec * 0.85) * 0.08;
+      const drop = rig.armDrop;
       setBoneOffsets(rig.spine, -0.05 + breath, sway * 0.5, 0);
       setBoneOffsets(rig.spine1, -0.04 + breath * 0.7, sway * 0.35, 0);
       setBoneOffsets(rig.head, 0.03 + breath * 0.4, Math.sin(timeSec * 0.65) * 0.16, 0);
-      setBoneOffsets(rig.leftArm, 0.18 + breath * 0.5, 0, rig.armDrop);
-      setBoneOffsets(rig.rightArm, 0.18 + breath * 0.5, 0, -rig.armDrop);
-      setBoneOffsets(rig.leftForeArm, 0.48, 0, 0);
-      setBoneOffsets(rig.rightForeArm, 0.48, 0, 0);
+      setBoneOffsets(rig.leftShoulder, 0.04 + breath * 0.2, 0, drop * 0.16);
+      setBoneOffsets(rig.rightShoulder, 0.04 + breath * 0.2, 0, -drop * 0.16);
+      setBoneOffsets(rig.leftArm, 0.18 + breath * 0.5, 0, drop);
+      setBoneOffsets(rig.rightArm, 0.18 + breath * 0.5, 0, -drop);
+      setBoneOffsets(rig.leftForeArm, 0.44 + sway * 0.12, 0, 0);
+      setBoneOffsets(rig.rightForeArm, 0.44 - sway * 0.12, 0, 0);
+      setBoneOffsets(rig.leftHand, 0.08, 0, 0);
+      setBoneOffsets(rig.rightHand, 0.08, 0, 0);
     } else {
       preview.root.position.y = Math.abs(Math.sin(timeSec * 1.5)) * 0.025;
     }

@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=16';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=16';
-import { createCharacterTexturePack } from './textures.js?v=16';
+import { AudioEngine } from './audio.js?v=17';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=17';
+import { createCharacterTexturePack } from './textures.js?v=17';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=16';
-import { createEnemyManager } from './enemies.js?v=16';
-import { createGamepadManager } from './gamepad.js?v=16';
+} from './puzzles.js?v=17';
+import { createEnemyManager } from './enemies.js?v=17';
+import { createGamepadManager } from './gamepad.js?v=17';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=16';
+} from './ui.js?v=17';
 
-const APP_VERSION = '16.7';
-const APP_BUILD = 16;
-console.log('[COLD CARGO] v16.7 — Escadas, colisao de props e objetos flutuando');
+const APP_VERSION = '16.8';
+const APP_BUILD = 17;
+console.log('[COLD CARGO] v16.8 — Animacao de bracos e maos dos personagens');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -345,8 +345,11 @@ const PLAYER_BONE_PATTERNS = {
   leftLeg: /leftleg$/i,
   rightUpLeg: /rightupleg$/i,
   rightLeg: /rightleg$/i,
+  leftShoulder: /leftshoulder$/i,
   leftArm: /leftarm$/i,
   leftForeArm: /leftforearm$/i,
+  leftHand: /lefthand$/i,
+  rightShoulder: /rightshoulder$/i,
   rightArm: /rightarm$/i,
   rightForeArm: /rightforearm$/i,
   rightHand: /righthand$/i,
@@ -411,11 +414,16 @@ function setPlayerBoneOffsets(entry, pitchOff = 0, yawOff = 0, rollOff = 0) {
 
 function applyPlayerIdlePose(rig) {
   if (!rig || !rig.hasBones) return;
+  const drop = rig.armDrop;
   setPlayerBoneOffsets(rig.spine, -0.04, 0, 0);
-  setPlayerBoneOffsets(rig.leftArm, 0.12, 0, rig.armDrop);
-  setPlayerBoneOffsets(rig.rightArm, 0.28, 0, -rig.armDrop);
+  setPlayerBoneOffsets(rig.leftShoulder, 0.03, 0, drop * 0.16);
+  setPlayerBoneOffsets(rig.rightShoulder, 0.04, 0, -drop * 0.16);
+  setPlayerBoneOffsets(rig.leftArm, 0.12, 0, drop);
+  setPlayerBoneOffsets(rig.rightArm, 0.24, 0, -drop);
   setPlayerBoneOffsets(rig.leftForeArm, 0.36, 0, 0);
-  setPlayerBoneOffsets(rig.rightForeArm, 0.45, 0, 0);
+  setPlayerBoneOffsets(rig.rightForeArm, 0.42, 0, 0);
+  setPlayerBoneOffsets(rig.leftHand, 0.06, 0, 0);
+  setPlayerBoneOffsets(rig.rightHand, 0, 0, 0);
 }
 
 // Pose family per equipped weapon: melee guard, pistol aim, long-gun support
@@ -431,35 +439,51 @@ function applyWeaponArmPose(rig, poseClass, aiming, walkSwing, slash) {
   if (poseClass === 'melee') {
     // Natural guard: arm low and bent at the side; fast forward slash on attack
     const attacking = slash > 0;
+    setPlayerBoneOffsets(rig.leftShoulder, 0.03 - walkSwing * 0.05, 0, drop * 0.16);
+    setPlayerBoneOffsets(rig.rightShoulder, 0.05 + (attacking ? slash * 0.16 : 0), 0, -drop * 0.16);
     setPlayerBoneOffsets(rig.rightArm, attacking ? 1.1 + slash * 0.95 : 0.36 + walkSwing * 0.4, 0, -drop);
-    setPlayerBoneOffsets(rig.rightForeArm, attacking ? 0.5 - slash * 0.25 : 0.78, 0, 0);
+    setPlayerBoneOffsets(rig.rightForeArm, attacking ? 0.56 - slash * 0.22 : 0.74, 0, 0);
+    setPlayerBoneOffsets(rig.rightHand, attacking ? -0.32 * slash : 0, 0, 0);
     setPlayerBoneOffsets(rig.leftArm, 0.2 - walkSwing * 0.35, 0, drop);
-    setPlayerBoneOffsets(rig.leftForeArm, 0.44, 0, 0);
+    setPlayerBoneOffsets(rig.leftForeArm, 0.42, 0, 0);
+    setPlayerBoneOffsets(rig.leftHand, 0.06, 0, 0);
     return;
   }
   if (poseClass === 'pistol') {
     // Pistol: one extended arm on aim with a short recoil kick
     const recoil = Math.min(0.22, recoilPitch) * 1.2;
     if (aiming) {
+      setPlayerBoneOffsets(rig.leftShoulder, 0.08, 0, drop * 0.16);
+      setPlayerBoneOffsets(rig.rightShoulder, 0.06, 0, -drop * 0.16);
       setPlayerBoneOffsets(rig.rightArm, 1.48 - pitch * 0.7 - recoil, 0, -drop);
       setPlayerBoneOffsets(rig.rightForeArm, 0.18, 0, 0);
+      setPlayerBoneOffsets(rig.rightHand, 0, 0, 0);
       setPlayerBoneOffsets(rig.leftArm, 0.62, 0, drop);
       setPlayerBoneOffsets(rig.leftForeArm, 0.74, 0, 0);
+      setPlayerBoneOffsets(rig.leftHand, 0.1, 0, 0);
     } else {
+      setPlayerBoneOffsets(rig.leftShoulder, 0.03 - walkSwing * 0.04, 0, drop * 0.16);
+      setPlayerBoneOffsets(rig.rightShoulder, 0.04, 0, -drop * 0.16);
       setPlayerBoneOffsets(rig.rightArm, 0.62 + walkSwing * 0.18, 0, -drop);
       setPlayerBoneOffsets(rig.rightForeArm, 0.56, 0, 0);
+      setPlayerBoneOffsets(rig.rightHand, 0, 0, 0);
       setPlayerBoneOffsets(rig.leftArm, 0.22 - walkSwing * 0.3, 0, drop);
       setPlayerBoneOffsets(rig.leftForeArm, 0.46, 0, 0);
+      setPlayerBoneOffsets(rig.leftHand, 0.06, 0, 0);
     }
     return;
   }
   // Long guns: both hands close to the chest, aligned with the barrel and sight
   const recoil = Math.min(0.3, recoilPitch) * 1.3;
   const rightArmPitch = aiming ? 1.34 - pitch * 0.6 - recoil : 1.06 + walkSwing * 0.1;
+  setPlayerBoneOffsets(rig.leftShoulder, 0.12, 0, drop * 0.16);
+  setPlayerBoneOffsets(rig.rightShoulder, 0.1, 0, -drop * 0.16);
   setPlayerBoneOffsets(rig.rightArm, rightArmPitch, 0, -drop);
   setPlayerBoneOffsets(rig.rightForeArm, aiming ? 0.62 : 0.58, 0, 0);
+  setPlayerBoneOffsets(rig.rightHand, 0, 0, 0);
   setPlayerBoneOffsets(rig.leftArm, aiming ? 0.92 : 0.84, 0, drop);
   setPlayerBoneOffsets(rig.leftForeArm, aiming ? 0.95 : 0.86, 0, 0);
+  setPlayerBoneOffsets(rig.leftHand, 0.12, 0, 0);
 }
 
 function loadPlayerRiggedFbx() {
@@ -849,10 +873,13 @@ scene.add(laserDot);
 function attachWeaponToRig(rig) {
   if (!rig || !rig.hasBones || !rig.rightHand) return;
   const hand = rig.rightHand.bone;
-  // Calibrate in aim pose so the weapon points forward (-Z) in player space
+  // Calibrate in aim pose so the weapon points forward (-Z) in player space.
+  // Must match the pistol aiming chain in applyWeaponArmPose (pitch=0, recoil=0).
   const drop = rig.armDrop;
+  setPlayerBoneOffsets(rig.rightShoulder, 0.06, 0, -drop * 0.16);
   setPlayerBoneOffsets(rig.rightArm, 1.48, 0, -drop);
   setPlayerBoneOffsets(rig.rightForeArm, 0.18, 0, 0);
+  setPlayerBoneOffsets(rig.rightHand, 0, 0, 0);
   playerGroup.updateMatrixWorld(true);
   const worldQ = hand.getWorldQuaternion(new THREE.Quaternion());
   const pgQInv = playerGroup.getWorldQuaternion(new THREE.Quaternion()).invert();
@@ -937,7 +964,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=16`,
+        `${path}?v=17`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -951,7 +978,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=16')
+    fetch('./assets/models/manifest.json?v=17')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1481,7 +1508,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v16.7',
+    version: 'v16.8',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
