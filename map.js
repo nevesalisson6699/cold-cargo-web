@@ -3,8 +3,9 @@
 // Level 1 (Y=4.2): Wet Stormy Upper Deck (Wire-mesh rails, 3 Cryo Tanks, Smokestack w/ smoke, Bow Boss Arena / Helipad)
 // Level 2 (Y=8.4): Captain's Bridge / Passadiço (Panoramic windows, Helm, Console, Distress Radio)
 
-import { WORLD_OBJECT_SPECS } from './puzzles.js?v=6';
-import { createTexturePack } from './textures.js?v=6';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { WORLD_OBJECT_SPECS } from './puzzles.js?v=7';
+import { createTexturePack } from './textures.js?v=7';
 
 export const MAP_BOUNDS = { minX: -22, maxX: 22, minZ: -64, maxZ: 34 };
 export const LEVEL_HEIGHTS = [0.0, 4.2, 8.4];
@@ -801,6 +802,84 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   addCrate(-14, Y1, -48, 2.0, 1.4, 2.0, true);
   addCrate(14, Y1, -48, 2.0, 1.4, 2.0, true);
 
+  // Curated Industrial GLB Props (async, zero blocking, silent fallback to procedural geometry)
+  let loadedGlbPropsCount = 0;
+  function loadIndustrialGlbProps() {
+    try {
+      const loader = new GLTFLoader();
+      loader.load(
+        './assets/models/industrial_props.glb',
+        (gltf) => {
+          const rootScene = gltf.scene;
+          const placeGlbProp = (nodeName, x, y, z, targetHeight, rotY = 0) => {
+            const src = rootScene.getObjectByName(nodeName);
+            if (!src) return;
+            const clone = src.clone(true);
+            clone.position.set(0, 0, 0);
+            clone.rotation.set(0, 0, 0);
+            clone.scale.set(1, 1, 1);
+
+            const wrapper = new THREE.Group();
+            wrapper.add(clone);
+            clone.traverse((child) => {
+              if (!child.isMesh) return;
+              child.castShadow = true;
+              child.receiveShadow = true;
+              const mats = Array.isArray(child.material) ? child.material : [child.material];
+              for (const mat of mats) {
+                if (mat?.map) mat.map.anisotropy = 4;
+                if (mat?.normalMap) mat.normalMap.anisotropy = 4;
+                if (mat?.roughnessMap) mat.roughnessMap.anisotropy = 4;
+              }
+            });
+
+            const box = new THREE.Box3().setFromObject(clone);
+            const h = Math.max(0.01, box.max.y - box.min.y);
+            const sc = targetHeight / h;
+            clone.scale.setScalar(sc);
+            const center = box.getCenter(new THREE.Vector3());
+            clone.position.set(-center.x * sc, -box.min.y * sc, -center.z * sc);
+
+            wrapper.position.set(x, y, z);
+            wrapper.rotation.y = rotY;
+            scene.add(wrapper);
+            loadedGlbPropsCount += 1;
+          };
+
+          // Praça de Máquinas (Level 0, Y=0)
+          placeGlbProp('Generator', 15.5, 0, -22.0, 2.6, 0);
+          placeGlbProp('Barrel_1', 19.5, 0, -14.5, 1.05, 0.3);
+          placeGlbProp('Barrel_2', 20.2, 0, -15.6, 1.05, 1.1);
+          placeGlbProp('Ventilation_2', 21.2, 1.8, -22.0, 1.4, -Math.PI / 2);
+          placeGlbProp('Metal_cabinet_1', 19.8, 0, -30.2, 2.0, -Math.PI / 2);
+
+          // Porão de Carga (Level 0, Y=0)
+          placeGlbProp('Box_wood', -19.5, 0, -14.5, 1.1, 0.25);
+          placeGlbProp('Box_wide_wood', -20.0, 0, -23.5, 1.0, 0);
+          placeGlbProp('Palet_stack', -5.5, 0, -30.0, 0.9, 0.15);
+          placeGlbProp('Barrel_3', -20.4, 0, -19.0, 1.05, 0.7);
+
+          // Enfermaria & Cozinha (Level 0, Y=0)
+          placeGlbProp('Metal_cabinet_2', -11.0, 0, 12.2, 1.9, Math.PI / 2);
+          placeGlbProp('Metal_cabinet_1', 10.6, 0, 12.2, 1.9, -Math.PI / 2);
+
+          // Convés Superior & Proa (Level 1, Y=4.2)
+          placeGlbProp('Liquid_reservoir_1', 15.5, Y1, 6.0, 3.2, 0);
+          placeGlbProp('Barrel_1', -17.8, Y1, -40.5, 1.05, 0.4);
+          placeGlbProp('Box_wood', 17.8, Y1, -40.5, 1.1, -0.3);
+          placeGlbProp('Palet_stack', 16.5, Y1, -56.0, 0.85, 0.2);
+        },
+        undefined,
+        () => {
+          // Silent fallback to procedural ship props
+        }
+      );
+    } catch {
+      // Silent fallback to procedural ship props
+    }
+  }
+  loadIndustrialGlbProps();
+
   // Extraction marker beacon on Bow Helipad (activates after radio call)
   const raftBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
   const raftBeacon = addProp(new THREE.SphereGeometry(0.32, 10, 10), raftBeaconMat, WORLD_OBJECT_SPECS.raft.x, Y1 + 1.2, WORLD_OBJECT_SPECS.raft.z);
@@ -1274,6 +1353,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     resetDoorsAndVisuals,
     update,
     updateHelicopter,
+    getLoadedAssetsCount: () => loadedGlbPropsCount,
     drawMinimap,
     drawRadar,
     drawFullMap,

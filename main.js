@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { AudioEngine } from './audio.js?v=6';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=6';
-import { createCharacterTexturePack } from './textures.js?v=6';
+import { AudioEngine } from './audio.js?v=7';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=7';
+import { createCharacterTexturePack } from './textures.js?v=7';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=6';
-import { createEnemyManager } from './enemies.js?v=6';
+} from './puzzles.js?v=7';
+import { createEnemyManager } from './enemies.js?v=7';
 import {
   createUI,
   loadGraphicsSettings,
@@ -23,9 +23,9 @@ import {
   DIFFICULTY_PRESETS,
   loadDifficulty,
   saveDifficulty,
-} from './ui.js?v=6';
+} from './ui.js?v=7';
 
-console.log('[COLD CARGO] v14.0 — Cold Fear Multi-Deck');
+console.log('[COLD CARGO] v15.0 — Assets Integrados');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -2548,6 +2548,10 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       rainActive,
       muzzleWorldDir: lastMuzzleWorldDir,
       laserEnd: lastLaserEnd,
+      assetsLoaded: {
+        glbProps: shipMap.getLoadedAssetsCount?.() || 0,
+        enemyFbx: enemyManager.getLoadedEnemyTemplates?.() || [],
+      },
       enemies: enemyManager.getDebugSnapshot(),
     };
     if (qaMode) {

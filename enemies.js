@@ -1,5 +1,6 @@
-// Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired)
-import { createCharacterTexturePack } from './textures.js?v=6';
+// Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + PSX FBX models
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { createCharacterTexturePack } from './textures.js?v=7';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -114,6 +115,139 @@ export function createEnemyManager({
     emissiveIntensity: 0.55,
   });
   const lootStripeMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+  const invisibleHitMat = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+
+  // Curated PSX enemy FBX models + 512x512 PNG textures (loaded once, cached, silent procedural fallback)
+  const ENEMY_MODEL_SPECS = {
+    patroller: { fbx: './assets/models/enemies/Character_Monster.fbx', tex: './assets/textures/enemies/Character_Monster.png', height: 1.85 },
+    runner: { fbx: './assets/models/enemies/Character_Monster_03.fbx', tex: './assets/textures/enemies/Character_Monster_03.png', height: 1.45 },
+    brute: { fbx: './assets/models/enemies/Character_Monster_05.fbx', tex: './assets/textures/enemies/Character_Monster_05.png', height: 2.25 },
+    stalker: { fbx: './assets/models/enemies/Character_Killer_01.fbx', tex: './assets/textures/enemies/Character_Killer_01.png', height: 1.85 },
+    boss: { fbx: './assets/models/enemies/Character_Monster_08.fbx', tex: './assets/textures/enemies/Character_Monster_08.png', height: 2.85 },
+  };
+  const TINY_PNG_DATA_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const enemyModelTemplates = {};
+
+  function attachFbxVisual(enemy) {
+    if (!enemy || enemy.fbxAttached) return;
+    const tpl = enemyModelTemplates[enemy.archetype];
+    if (!tpl) return;
+    enemy.fbxAttached = true;
+
+    // Hide procedural body visually WITHOUT mutating shared materials or breaking hitMesh raycasts
+    const hitSet = new Set(enemy.hitMeshes || []);
+    const hideProcedural = (obj) => {
+      if (obj.isMesh) {
+        if (hitSet.has(obj)) {
+          obj.material = invisibleHitMat;
+          obj.castShadow = false;
+        } else {
+          obj.visible = false;
+        }
+      }
+      for (const ch of obj.children) hideProcedural(ch);
+    };
+    hideProcedural(enemy.bodyPivot);
+
+    const clone = tpl.clone(true);
+    const fbxMeshes = [];
+    const fbxMats = [];
+    clone.traverse((child) => {
+      if (!child.isMesh) return;
+      const clonedMat = child.material.clone();
+      clonedMat.emissive = new THREE.Color(0x000000);
+      child.material = clonedMat;
+      child.castShadow = true;
+      child.receiveShadow = true;
+      fbxMeshes.push(child);
+      fbxMats.push({ mat: clonedMat, baseColor: clonedMat.color.clone() });
+    });
+    // Undo root.scale on boss/brute so FBX uses its exact authored height from manifest
+    const s = enemy.root.scale.x || 1;
+    if (s !== 1) clone.scale.setScalar(1 / s);
+    enemy.bodyPivot.add(clone);
+    enemy.fbxRoot = clone;
+    enemy.fbxMeshes = fbxMeshes;
+    enemy.fbxMats = fbxMats;
+    if (enemy.state === 'MORTO') {
+      for (const fm of fbxMats) {
+        fm.mat.color.copy(DEAD_BODY_COLOR);
+        fm.mat.emissive.setHex(0x000000);
+      }
+    }
+  }
+
+  function loadEnemyFbxTemplates() {
+    try {
+      const fbxManager = new THREE.LoadingManager();
+      fbxManager.setURLModifier((url) => {
+        if (/\.(png|jpe?g|tga|bmp|webp)(\?.*)?$/i.test(url)) {
+          return TINY_PNG_DATA_URI;
+        }
+        return url;
+      });
+      const fbxLoader = new FBXLoader(fbxManager);
+      const texLoader = new THREE.TextureLoader();
+
+      for (const [archetype, spec] of Object.entries(ENEMY_MODEL_SPECS)) {
+        const tex = texLoader.load(spec.tex);
+        if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+
+        fbxLoader.load(
+          spec.fbx,
+          (obj) => {
+            const inner = obj;
+            inner.position.set(0, 0, 0);
+            inner.rotation.set(0, Math.PI, 0);
+            inner.scale.set(1, 1, 1);
+
+            const wrapper = new THREE.Group();
+            wrapper.add(inner);
+            inner.traverse((child) => {
+              if (!child.isMesh) return;
+              child.material = new THREE.MeshStandardMaterial({
+                map: tex,
+                roughness: 0.78,
+                metalness: 0.08,
+                emissive: 0x000000,
+              });
+              child.castShadow = true;
+              child.receiveShadow = true;
+            });
+
+            wrapper.updateMatrixWorld(true);
+            const box = new THREE.Box3().setFromObject(inner);
+            const h = Math.max(0.01, box.max.y - box.min.y);
+            const sc = spec.height / h;
+            inner.scale.setScalar(sc);
+            wrapper.updateMatrixWorld(true);
+            const boxScaled = new THREE.Box3().setFromObject(inner);
+            const center = boxScaled.getCenter(new THREE.Vector3());
+            inner.position.set(-center.x, -boxScaled.min.y, -center.z);
+
+            enemyModelTemplates[archetype] = wrapper;
+            for (const e of enemies) {
+              if (e.archetype === archetype) attachFbxVisual(e);
+            }
+          },
+          undefined,
+          () => {
+            // Silent fallback to procedural enemy model
+          }
+        );
+      }
+    } catch {
+      // Silent fallback to procedural enemy model
+    }
+  }
+  loadEnemyFbxTemplates();
   const particleGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
   const particleMat = new THREE.MeshBasicMaterial({ color: 0xd91e18 });
 
@@ -502,6 +636,7 @@ export function createEnemyManager({
       e.headMat.color.setHex(0x3a1014);
     }
     enemies.push(e);
+    attachFbxVisual(e);
     return e;
   }
 
@@ -671,6 +806,12 @@ export function createEnemyManager({
     }
     enemy.bodyMat.color.copy(DEAD_BODY_COLOR);
     enemy.bodyMat.emissive.setHex(0x000000);
+    if (enemy.fbxMats) {
+      for (const fm of enemy.fbxMats) {
+        fm.mat.color.copy(DEAD_BODY_COLOR);
+        fm.mat.emissive.setHex(0x000000);
+      }
+    }
 
     enemy.headMesh.getWorldPosition(tmpHeadWorld);
     tmpHeadWorld.y = Math.max(fy + 0.25, tmpHeadWorld.y);
@@ -864,6 +1005,12 @@ export function createEnemyManager({
             e.bodyMat.color.lerpColors(base, FLASH_BODY_COLOR, intensity);
             e.bodyMat.emissive.setHex(0xff9f1c).multiplyScalar(intensity * 0.75);
           }
+          if (e.fbxMats) {
+            const flashHex = e.flashZone === 'head' ? 0xff1e1e : 0xff9f1c;
+            for (const fm of e.fbxMats) {
+              fm.mat.emissive.setHex(flashHex).multiplyScalar(intensity * 0.85);
+            }
+          }
         }
         if (e.flashTimer <= 0 && e.state !== 'MORTO') {
           e.bodyMat.color.copy(e.type === 'parasite' ? PARASITE_BASE_COLOR : BASE_BODY_COLOR);
@@ -871,6 +1018,12 @@ export function createEnemyManager({
           if (e.type === 'mutant') {
             e.headMat.color.copy(BASE_HEAD_COLOR);
             e.headMat.emissive.setHex(0x000000);
+          }
+          if (e.fbxMats) {
+            for (const fm of e.fbxMats) {
+              fm.mat.color.copy(fm.baseColor);
+              fm.mat.emissive.setHex(0x000000);
+            }
           }
           e.flashZone = null;
         }
@@ -1214,6 +1367,7 @@ export function createEnemyManager({
     spawnBoss,
     getBossSnapshot,
     getThreatLevel,
+    getLoadedEnemyTemplates: () => Object.keys(enemyModelTemplates),
     update,
     reset,
     getDebugSnapshot,
