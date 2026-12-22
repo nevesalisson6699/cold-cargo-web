@@ -3,23 +3,23 @@
 const AUDIO_STORAGE_KEY = 'cold_cargo_audio_v1';
 
 const SAMPLE_PATHS = {
-  pistol: './assets/audio/weapons/pistol.mp3?v=27',
-  shotgun: './assets/audio/weapons/shotgun.mp3?v=27',
-  smg: './assets/audio/weapons/smg.mp3?v=27',
-  rifle: './assets/audio/weapons/rifle.mp3?v=27',
-  reload: './assets/audio/weapons/reload.mp3?v=27',
-  empty: './assets/audio/weapons/empty.mp3?v=27',
-  knife: './assets/audio/weapons/knife.mp3?v=27',
-  bat: './assets/audio/weapons/bat.mp3?v=27',
-  zombie_attack: './assets/audio/sfx/zombie_attack.mp3?v=27',
-  zombie_hurt: './assets/audio/sfx/zombie_hurt.mp3?v=27',
-  zombie_death: './assets/audio/sfx/zombie_death.mp3?v=27',
-  zombie_growl: './assets/audio/sfx/zombie_growl.mp3?v=27',
-  zombie_scream: './assets/audio/sfx/zombie_scream.mp3?v=27',
-  zombie_crawler: './assets/audio/sfx/zombie_crawler.mp3?v=27',
-  bullet_hit: './assets/audio/sfx/bullet_hit.mp3?v=27',
-  flashlight_click: './assets/audio/sfx/flashlight_click.mp3?v=27',
-  ammo_pickup: './assets/audio/sfx/ammo_pickup.mp3?v=27',
+  pistol: './assets/audio/weapons/pistol.mp3?v=28',
+  shotgun: './assets/audio/weapons/shotgun.mp3?v=28',
+  smg: './assets/audio/weapons/smg.mp3?v=28',
+  rifle: './assets/audio/weapons/rifle.mp3?v=28',
+  reload: './assets/audio/weapons/reload.mp3?v=28',
+  empty: './assets/audio/weapons/empty.mp3?v=28',
+  knife: './assets/audio/weapons/knife.mp3?v=28',
+  bat: './assets/audio/weapons/bat.mp3?v=28',
+  zombie_attack: './assets/audio/sfx/zombie_attack.mp3?v=28',
+  zombie_hurt: './assets/audio/sfx/zombie_hurt.mp3?v=28',
+  zombie_death: './assets/audio/sfx/zombie_death.mp3?v=28',
+  zombie_growl: './assets/audio/sfx/zombie_growl.mp3?v=28',
+  zombie_scream: './assets/audio/sfx/zombie_scream.mp3?v=28',
+  zombie_crawler: './assets/audio/sfx/zombie_crawler.mp3?v=28',
+  bullet_hit: './assets/audio/sfx/bullet_hit.mp3?v=28',
+  flashlight_click: './assets/audio/sfx/flashlight_click.mp3?v=28',
+  ammo_pickup: './assets/audio/sfx/ammo_pickup.mp3?v=28',
 };
 
 const DEFAULT_AUDIO_SETTINGS = {
@@ -109,7 +109,7 @@ export class AudioEngine {
           // Silent fallback to procedural Web Audio
         });
     }
-    this._radioManifestPromise = fetch('./assets/audio/radio/manifest.json?v=27')
+    this._radioManifestPromise = fetch('./assets/audio/radio/manifest.json?v=28')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         this.radioManifest = data && typeof data === 'object' ? data : { voices: {} };
@@ -1540,8 +1540,8 @@ export class AudioEngine {
       let decoded = this.radioBuffers.get(id) || null;
       if (!decoded) {
         const candidates = manifestEntry
-          ? [`./assets/audio/radio/${manifestEntry}?v=27`]
-          : [`./assets/audio/radio/${id}.ogg?v=27`, `./assets/audio/radio/${id}.mp3?v=27`];
+          ? [`./assets/audio/radio/${manifestEntry}?v=28`]
+          : [`./assets/audio/radio/${id}.ogg?v=28`, `./assets/audio/radio/${id}.mp3?v=28`];
         for (const url of candidates) {
           try {
             const res = await fetch(url);

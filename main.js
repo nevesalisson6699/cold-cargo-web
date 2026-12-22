@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=27';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=27';
-import { createCharacterTexturePack } from './textures.js?v=27';
+import { AudioEngine } from './audio.js?v=28';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=28';
+import { createCharacterTexturePack } from './textures.js?v=28';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=27';
-import { createEnemyManager } from './enemies.js?v=27';
-import { createGamepadManager } from './gamepad.js?v=27';
+} from './puzzles.js?v=28';
+import { createEnemyManager } from './enemies.js?v=28';
+import { createGamepadManager } from './gamepad.js?v=28';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=27';
+} from './ui.js?v=28';
 
-const APP_VERSION = '17.8';
-const APP_BUILD = 27;
-console.log('[COLD CARGO] v17.8 — Cutscene do boss no heliponto iluminado e refino de texturas');
+const APP_VERSION = '17.9';
+const APP_BUILD = 28;
+console.log('[COLD CARGO] v17.9 — Braco do protagonista corrigido e skin guarda costeira');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -400,7 +400,7 @@ function buildPlayerRig(clone) {
     rig.leftArm.bone.getWorldPosition(pVA);
     rig.leftForeArm.bone.getWorldPosition(pVB);
     const spreadFromDown = Math.atan2(Math.hypot(pVB.x - pVA.x, pVB.z - pVA.z), Math.max(0.001, -(pVB.y - pVA.y)));
-    rig.armDrop = Math.max(0.08, Math.min(0.95, spreadFromDown - 0.16));
+    rig.armDrop = Math.max(0.0, Math.min(0.85, spreadFromDown - 0.30));
   }
   return rig;
 }
@@ -464,17 +464,18 @@ function resetPlayerRigToRest(rig) {
   }
 }
 
-function applyPlayerIdlePose(rig) {
+function applyPlayerIdlePose(rig, timeSec = 0) {
   if (!rig || !rig.hasBones) return;
   const drop = rig.armDrop;
-  setPlayerBoneOffsets(rig.spine, -0.04, 0, 0);
-  setPlayerBoneOffsets(rig.leftShoulder, 0.03, 0, drop * 0.16);
-  setPlayerBoneOffsets(rig.rightShoulder, 0.04, 0, -drop * 0.16);
-  setPlayerBoneOffsets(rig.leftArm, 0.12, 0, drop);
-  setPlayerBoneOffsets(rig.rightArm, 0.24, 0, -drop);
-  setPlayerBoneOffsets(rig.leftForeArm, 0.36, 0, 0);
-  setPlayerBoneOffsets(rig.rightForeArm, 0.42, 0, 0);
-  setPlayerBoneOffsets(rig.leftHand, 0.06, 0, 0);
+  const breath = Math.sin(timeSec * 1.8) * 0.025;
+  setPlayerBoneOffsets(rig.spine, -0.02 + breath * 0.4, 0, 0);
+  setPlayerBoneOffsets(rig.leftShoulder, 0.01 + breath * 0.25, 0, drop * 0.12);
+  setPlayerBoneOffsets(rig.rightShoulder, 0.01 + breath * 0.25, 0, -drop * 0.12);
+  setPlayerBoneOffsets(rig.leftArm, 0.02 + breath * 0.5, 0, drop - 0.025);
+  setPlayerBoneOffsets(rig.rightArm, 0.02 - breath * 0.5, 0, -drop + 0.025);
+  setPlayerBoneOffsets(rig.leftForeArm, 0.04, 0, 0);
+  setPlayerBoneOffsets(rig.rightForeArm, 0.04, 0, 0);
+  setPlayerBoneOffsets(rig.leftHand, 0, 0, 0);
   setPlayerBoneOffsets(rig.rightHand, 0, 0, 0);
 }
 
@@ -491,51 +492,146 @@ function applyWeaponArmPose(rig, poseClass, aiming, walkSwing, slash) {
   if (poseClass === 'melee') {
     // Natural guard: arm low and bent at the side; fast forward slash on attack
     const attacking = slash > 0;
-    setPlayerBoneOffsets(rig.leftShoulder, 0.03 - walkSwing * 0.05, 0, drop * 0.16);
-    setPlayerBoneOffsets(rig.rightShoulder, 0.05 + (attacking ? slash * 0.16 : 0), 0, -drop * 0.16);
-    setPlayerBoneOffsets(rig.rightArm, attacking ? 1.1 + slash * 0.95 : 0.36 + walkSwing * 0.4, 0, -drop);
-    setPlayerBoneOffsets(rig.rightForeArm, attacking ? 0.56 - slash * 0.22 : 0.74, 0, 0);
+    setPlayerBoneOffsets(rig.leftShoulder, 0.01 - walkSwing * 0.04, 0, drop * 0.12);
+    setPlayerBoneOffsets(rig.rightShoulder, 0.05 + (attacking ? slash * 0.16 : 0), 0, -drop * 0.12);
+    setPlayerBoneOffsets(rig.rightArm, attacking ? 1.1 + slash * 0.95 : 0.28 + walkSwing * 0.32, 0, -drop + 0.02);
+    setPlayerBoneOffsets(rig.rightForeArm, attacking ? 0.48 - slash * 0.18 : 0.42, 0, 0);
     setPlayerBoneOffsets(rig.rightHand, attacking ? -0.32 * slash : 0, 0, 0);
-    setPlayerBoneOffsets(rig.leftArm, 0.2 - walkSwing * 0.35, 0, drop);
-    setPlayerBoneOffsets(rig.leftForeArm, 0.42, 0, 0);
-    setPlayerBoneOffsets(rig.leftHand, 0.06, 0, 0);
+    setPlayerBoneOffsets(rig.leftArm, 0.06 - walkSwing * 0.28, 0, drop - 0.03);
+    setPlayerBoneOffsets(rig.leftForeArm, 0.12, 0, 0);
+    setPlayerBoneOffsets(rig.leftHand, 0, 0, 0);
     return;
   }
   if (poseClass === 'pistol') {
-    // Pistol: one extended arm on aim with a short recoil kick
+    // Pistol: one extended arm on aim with a short recoil kick (matches attachWeaponToRig)
     const recoil = Math.min(0.22, recoilPitch) * 1.2;
     if (aiming) {
-      setPlayerBoneOffsets(rig.leftShoulder, 0.08, 0, drop * 0.16);
+      setPlayerBoneOffsets(rig.leftShoulder, 0.03, 0, drop * 0.12);
       setPlayerBoneOffsets(rig.rightShoulder, 0.06, 0, -drop * 0.16);
       setPlayerBoneOffsets(rig.rightArm, 1.48 - pitch * 0.7 - recoil, 0, -drop);
       setPlayerBoneOffsets(rig.rightForeArm, 0.18, 0, 0);
       setPlayerBoneOffsets(rig.rightHand, 0, 0, 0);
-      setPlayerBoneOffsets(rig.leftArm, 0.62, 0, drop);
-      setPlayerBoneOffsets(rig.leftForeArm, 0.74, 0, 0);
-      setPlayerBoneOffsets(rig.leftHand, 0.1, 0, 0);
+      setPlayerBoneOffsets(rig.leftArm, 0.28, 0, drop - 0.03);
+      setPlayerBoneOffsets(rig.leftForeArm, 0.26, 0, 0);
+      setPlayerBoneOffsets(rig.leftHand, 0, 0, 0);
     } else {
-      setPlayerBoneOffsets(rig.leftShoulder, 0.03 - walkSwing * 0.04, 0, drop * 0.16);
-      setPlayerBoneOffsets(rig.rightShoulder, 0.04, 0, -drop * 0.16);
-      setPlayerBoneOffsets(rig.rightArm, 0.62 + walkSwing * 0.18, 0, -drop);
-      setPlayerBoneOffsets(rig.rightForeArm, 0.56, 0, 0);
+      setPlayerBoneOffsets(rig.leftShoulder, 0.01 - walkSwing * 0.03, 0, drop * 0.12);
+      setPlayerBoneOffsets(rig.rightShoulder, 0.04, 0, -drop * 0.12);
+      setPlayerBoneOffsets(rig.rightArm, 0.42 + walkSwing * 0.16, 0, -drop + 0.02);
+      setPlayerBoneOffsets(rig.rightForeArm, 0.34, 0, 0);
       setPlayerBoneOffsets(rig.rightHand, 0, 0, 0);
-      setPlayerBoneOffsets(rig.leftArm, 0.22 - walkSwing * 0.3, 0, drop);
-      setPlayerBoneOffsets(rig.leftForeArm, 0.46, 0, 0);
-      setPlayerBoneOffsets(rig.leftHand, 0.06, 0, 0);
+      setPlayerBoneOffsets(rig.leftArm, 0.05 - walkSwing * 0.26, 0, drop - 0.03);
+      setPlayerBoneOffsets(rig.leftForeArm, 0.10, 0, 0);
+      setPlayerBoneOffsets(rig.leftHand, 0, 0, 0);
     }
     return;
   }
   // Long guns: both hands close to the chest, aligned with the barrel and sight
   const recoil = Math.min(0.3, recoilPitch) * 1.3;
   const rightArmPitch = aiming ? 1.34 - pitch * 0.6 - recoil : 1.06 + walkSwing * 0.1;
-  setPlayerBoneOffsets(rig.leftShoulder, 0.12, 0, drop * 0.16);
+  setPlayerBoneOffsets(rig.leftShoulder, 0.06, 0, drop * 0.12);
   setPlayerBoneOffsets(rig.rightShoulder, 0.1, 0, -drop * 0.16);
   setPlayerBoneOffsets(rig.rightArm, rightArmPitch, 0, -drop);
   setPlayerBoneOffsets(rig.rightForeArm, aiming ? 0.62 : 0.58, 0, 0);
   setPlayerBoneOffsets(rig.rightHand, 0, 0, 0);
-  setPlayerBoneOffsets(rig.leftArm, aiming ? 0.92 : 0.84, 0, drop);
-  setPlayerBoneOffsets(rig.leftForeArm, aiming ? 0.95 : 0.86, 0, 0);
-  setPlayerBoneOffsets(rig.leftHand, 0.12, 0, 0);
+  setPlayerBoneOffsets(rig.leftArm, aiming ? 0.62 : 0.48, 0.08, drop - 0.04);
+  setPlayerBoneOffsets(rig.leftForeArm, aiming ? 0.42 : 0.34, 0, 0);
+  setPlayerBoneOffsets(rig.leftHand, 0, 0, 0);
+}
+
+let playerCoastGuardTex = null;
+let playerSkinRecolored = false;
+
+function isPlayerHeadUvPixel(x, y) {
+  return (
+    (x >= 292 && x <= 432 && y >= 80 && y <= 160) ||
+    (x >= 280 && x <= 342 && y >= 0 && y <= 40) ||
+    (x >= 134 && x <= 408 && y >= 386 && y <= 512) ||
+    (x >= 480 && x <= 512 && y >= 412 && y <= 468)
+  );
+}
+
+function createCoastGuardPlayerTexture(image, aniso) {
+  try {
+    const w = 512;
+    const h = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        const a = d[idx + 3];
+        if (a < 10) continue;
+        const r = d[idx];
+        const g = d[idx + 1];
+        const b = d[idx + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+
+        if (isPlayerHeadUvPixel(x, y)) {
+          // Keep face/hair/ears natural & legible with subtle clarity boost
+          d[idx] = Math.min(255, Math.round(r * 1.06));
+          d[idx + 1] = Math.min(255, Math.round(g * 1.05));
+          d[idx + 2] = Math.min(255, Math.round(b * 1.04));
+          continue;
+        }
+
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        if (g > 135 && r > 120 && b < 125 && r + g - 2 * b > 78) {
+          // High-vis yellow-lime stripes -> crisp Coast Guard rescue amber-gold
+          d[idx] = Math.min(255, Math.round(lum * 1.32));
+          d[idx + 1] = Math.min(255, Math.round(lum * 1.08));
+          d[idx + 2] = Math.min(255, Math.round(lum * 0.30));
+        } else if (lum > 170 && mx - mn < 28) {
+          // Cool crisp reflective silver strips
+          d[idx] = Math.min(255, Math.round(lum * 0.95));
+          d[idx + 1] = Math.min(255, Math.round(lum * 1.0));
+          d[idx + 2] = Math.min(255, Math.round(lum * 1.06));
+        } else if (r > b + 10 && lum > 48) {
+          // Muddy beige uniform -> Maritime Coast Guard tactical navy-slate
+          d[idx] = Math.min(255, Math.round(lum * 0.38));
+          d[idx + 1] = Math.min(255, Math.round(lum * 0.56));
+          d[idx + 2] = Math.min(255, Math.round(lum * 0.82));
+        } else {
+          // Boots, gloves & dark kneepads -> clean tactical dark slate
+          d[idx] = Math.min(255, Math.round(r * 0.92));
+          d[idx + 1] = Math.min(255, Math.round(g * 0.96));
+          d[idx + 2] = Math.min(255, Math.round(b * 1.06));
+        }
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+    const tex = new THREE.CanvasTexture(canvas);
+    if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.flipY = true;
+    tex.anisotropy = aniso;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.needsUpdate = true;
+    return tex;
+  } catch {
+    return null;
+  }
+}
+
+function applyCoastGuardMaterialToRoot(root, mapTex) {
+  if (!root || !mapTex) return;
+  root.traverse((child) => {
+    if (!child.isMesh || !child.material) return;
+    child.material.map = mapTex;
+    child.material.color.setHex(0xe6eef7);
+    child.material.roughness = 0.76;
+    child.material.metalness = 0.05;
+    child.material.emissive.setHex(0x0d1b2a);
+    child.material.emissiveIntensity = 0.28;
+    child.material.needsUpdate = true;
+  });
 }
 
 function loadPlayerRiggedFbx() {
@@ -544,14 +640,23 @@ function loadPlayerRiggedFbx() {
     fbxManager.setURLModifier((url) => (/\.(png|jpe?g|tga|bmp|webp)(\?.*)?$/i.test(url) ? TINY_PNG_DATA_URI : url));
     const fbxLoader = new FBXLoader(fbxManager);
     const texLoader = new THREE.TextureLoader();
-    const tex = texLoader.load('./assets/textures/player/player.png?v=12');
+    const tex = texLoader.load('./assets/textures/player/player.png?v=28', (loadedTex) => {
+      const recolored = createCoastGuardPlayerTexture(loadedTex.image, maxAniso);
+      if (recolored) {
+        playerCoastGuardTex = recolored;
+        playerSkinRecolored = true;
+        applyCoastGuardMaterialToRoot(playerFbxTemplate, recolored);
+        applyCoastGuardMaterialToRoot(playerFbxRoot, recolored);
+        if (activeExtrasPreview?.isPlayer) applyCoastGuardMaterialToRoot(activeExtrasPreview.root, recolored);
+      }
+    });
     if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
     tex.flipY = true;
     tex.anisotropy = maxAniso;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
 
-    fetch('./assets/models/player/player.fbx?v=12')
+    fetch('./assets/models/player/player.fbx?v=28')
       .then((res) => {
         if (!res.ok) throw new Error('Player FBX HTTP ' + res.status);
         return res.arrayBuffer();
@@ -579,11 +684,12 @@ function loadPlayerRiggedFbx() {
         inner.traverse((child) => {
           if (!child.isMesh) return;
           child.material = new THREE.MeshStandardMaterial({
-            map: tex,
-            color: 0xa8a49e,
-            roughness: 0.92,
-            metalness: 0.0,
-            emissive: 0x000000,
+            map: playerCoastGuardTex || tex,
+            color: 0xe6eef7,
+            roughness: 0.76,
+            metalness: 0.05,
+            emissive: new THREE.Color(0x0d1b2a),
+            emissiveIntensity: 0.28,
           });
           child.castShadow = !child.isSkinnedMesh;
           child.receiveShadow = true;
@@ -616,10 +722,11 @@ function loadPlayerRiggedFbx() {
         playerFbxRoot = clone;
         playerGroup.add(clone);
         playerRig = buildPlayerRig(clone);
-        applyPlayerIdlePose(playerRig);
-        attachWeaponToRig(playerRig);
-        for (const m of proceduralBodyMeshes) m.visible = false;
+        resetPlayerRigToRest(playerRig);
         initPlayerMixerAndClips();
+        attachWeaponToRig(playerRig);
+        applyPlayerIdlePose(playerRig);
+        for (const m of proceduralBodyMeshes) m.visible = false;
       })
       .catch(() => {
         // Silent fallback to procedural Cold Fear model
@@ -637,14 +744,6 @@ const KEVIN_TO_MIXAMO = {
   'B-chest': 'mixamorigSpine2',
   'B-neck': 'mixamorigNeck',
   'B-head': 'mixamorigHead',
-  'B-shoulder.L': 'mixamorigLeftShoulder',
-  'B-upperArm.L': 'mixamorigLeftArm',
-  'B-forearm.L': 'mixamorigLeftForeArm',
-  'B-hand.L': 'mixamorigLeftHand',
-  'B-shoulder.R': 'mixamorigRightShoulder',
-  'B-upperArm.R': 'mixamorigRightArm',
-  'B-forearm.R': 'mixamorigRightForeArm',
-  'B-hand.R': 'mixamorigRightHand',
   'B-thigh.L': 'mixamorigLeftUpLeg',
   'B-shin.L': 'mixamorigLeftLeg',
   'B-foot.L': 'mixamorigLeftFoot',
@@ -742,6 +841,7 @@ function attachPlayerAnimClip(name) {
   if (!playerMixer || !playerFbxRoot || !loadedAnimGlbs[name]) return;
   if (playerActions[name]) return;
   const { scene: srcScene, clip: srcClip } = loadedAnimGlbs[name];
+  if (playerRig) resetPlayerRigToRest(playerRig);
   const retargeted = retargetClipToMixamo(srcScene, srcClip, playerFbxRoot, name);
   if (!retargeted.tracks.length) return;
   const action = playerMixer.clipAction(retargeted);
@@ -1016,7 +1116,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=27`,
+        `${path}?v=28`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -1030,7 +1130,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=27')
+    fetch('./assets/models/manifest.json?v=28')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1655,7 +1755,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v17.8',
+    version: 'v17.9',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -1956,7 +2056,7 @@ function clonePlayerPreview() {
       if (child.isSkinnedMesh) child.frustumCulled = false;
     });
     const rig = buildPlayerRig(clone);
-    applyPlayerIdlePose(rig);
+    resetPlayerRigToRest(rig);
     let previewMixer = null;
     if (loadedAnimGlbs.idle) {
       const idleClip = retargetClipToMixamo(loadedAnimGlbs.idle.scene, loadedAnimGlbs.idle.clip, clone, 'idle');
@@ -1965,7 +2065,8 @@ function clonePlayerPreview() {
         previewMixer.clipAction(idleClip).play();
       }
     }
-    return { root: clone, rig, mixer: previewMixer, hasFbx: true };
+    applyPlayerIdlePose(rig);
+    return { root: clone, rig, mixer: previewMixer, hasFbx: true, isPlayer: true };
   }
 
   const clone = playerGroup.clone(true);
@@ -3477,7 +3578,11 @@ function animate(now) {
     if (!extrasDragging) {
       extrasTurntable.rotation.y += dt * 0.48;
     }
-    if (activeExtrasPreview?.mixer) {
+    if (activeExtrasPreview?.isPlayer && activeExtrasPreview?.rig?.hasBones) {
+      resetPlayerRigToRest(activeExtrasPreview.rig);
+      if (activeExtrasPreview.mixer) activeExtrasPreview.mixer.update(Math.min(0.05, dt));
+      applyPlayerIdlePose(activeExtrasPreview.rig, now * 0.001);
+    } else if (activeExtrasPreview?.mixer) {
       activeExtrasPreview.mixer.update(Math.min(0.05, dt));
     } else {
       enemyManager.animatePreviewRig?.(activeExtrasPreview, now * 0.001);
@@ -3975,7 +4080,6 @@ function animate(now) {
       applyWeaponArmPose(playerRig, weaponPoseClass, isAiming, armSwing, slashSin);
       addPlayerBoneOffsets(playerRig.leftShoulder, shBreath * 0.45, 0, 0);
       addPlayerBoneOffsets(playerRig.rightShoulder, shBreath * 0.38, 0, 0);
-      addPlayerBoneOffsets(playerRig.leftHand, idleArmPhase * 0.8, 0, 0);
     } else {
       // Automatic procedural fallback with full UpLeg -> Leg -> Foot chain
       if (playerRig.hips) {
@@ -4021,7 +4125,6 @@ function animate(now) {
       applyWeaponArmPose(playerRig, weaponPoseClass, isAiming, armSwing, slashSin);
       addPlayerBoneOffsets(playerRig.leftShoulder, shBreath * 0.45, 0, 0);
       addPlayerBoneOffsets(playerRig.rightShoulder, shBreath * 0.38, 0, 0);
-      addPlayerBoneOffsets(playerRig.leftHand, idleArmPhase * 0.8, 0, 0);
     }
   }
 
@@ -4582,6 +4685,39 @@ Object.defineProperty(window, '__COLD_CARGO__', {
         spineAngleRad: playerRig?.spine ? Number(playerRig.spine.bone.quaternion.angleTo(playerRig.spine.restQuat).toFixed(4)) : 0,
         spine1AngleRad: playerRig?.spine1 ? Number(playerRig.spine1.bone.quaternion.angleTo(playerRig.spine1.restQuat).toFixed(4)) : 0,
         spine2AngleRad: playerRig?.spine2 ? Number(playerRig.spine2.bone.quaternion.angleTo(playerRig.spine2.restQuat).toFixed(4)) : 0,
+        skinRecolored: playerSkinRecolored,
+        ...(() => {
+          const out = { leftHandLocal: null, rightHandLocal: null, leftPalmAxis: null, rightPalmAxis: null, extrasLeftHandLocal: null, extrasRightHandLocal: null, extrasLeftPalmAxis: null };
+          const measureHand = (root, entry) => {
+            if (!root || !entry) return { pos: null, palm: null };
+            root.updateMatrixWorld(true);
+            const rInv = root.getWorldQuaternion(new THREE.Quaternion()).invert();
+            const wp = entry.bone.getWorldPosition(new THREE.Vector3());
+            root.worldToLocal(wp);
+            const wq = entry.bone.getWorldQuaternion(new THREE.Quaternion());
+            const palm = new THREE.Vector3(0, 0, 1).applyQuaternion(rInv.multiply(wq)).normalize();
+            return {
+              pos: { x: Number(wp.x.toFixed(3)), y: Number(wp.y.toFixed(3)), z: Number(wp.z.toFixed(3)) },
+              palm: { x: Number(palm.x.toFixed(3)), y: Number(palm.y.toFixed(3)), z: Number(palm.z.toFixed(3)) },
+            };
+          };
+          if (playerFbxRoot && playerRig) {
+            const lh = measureHand(playerFbxRoot, playerRig.leftHand);
+            const rh = measureHand(playerFbxRoot, playerRig.rightHand);
+            out.leftHandLocal = lh.pos;
+            out.leftPalmAxis = lh.palm;
+            out.rightHandLocal = rh.pos;
+            out.rightPalmAxis = rh.palm;
+          }
+          if (activeExtrasPreview?.isPlayer && activeExtrasPreview?.rig) {
+            const elh = measureHand(activeExtrasPreview.root, activeExtrasPreview.rig.leftHand);
+            const erh = measureHand(activeExtrasPreview.root, activeExtrasPreview.rig.rightHand);
+            out.extrasLeftHandLocal = elh.pos;
+            out.extrasLeftPalmAxis = elh.palm;
+            out.extrasRightHandLocal = erh.pos;
+          }
+          return out;
+        })(),
       },
       playerAnim: {
         activeState: playerAnimState || 'procedural',
