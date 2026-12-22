@@ -1,7 +1,7 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + Rigged PSX FBX models
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { createCharacterTexturePack } from './textures.js?v=28';
+import { createCharacterTexturePack } from './textures.js?v=29';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -831,11 +831,15 @@ export function createEnemyManager({
     { sector: 'D', type: 'parasite', archetype: 'runner', x: -16.0, y: 0, z: -18.0, wps: [{ x: -16.0, z: -18.0 }, { x: -8.0, z: -18.0 }] },
     // Level 0 — Câmara Frigorífica (Sector D)
     { sector: 'D', type: 'mutant', archetype: 'stalker', x: -15.5, y: 0, z: -45.0, wps: [{ x: -15.5, z: -45.0 }, { x: -15.5, z: -36.5 }] },
+    // Level 0 — Alojamento Inundado (Sector D)
+    { sector: 'D', type: 'parasite', archetype: 'runner', x: -10.2, y: 0, z: -56.0, wps: [{ x: -10.2, z: -56.0 }, { x: -8.5, z: -61.0 }] },
     // Level 0 — Praça de Máquinas (Sector C)
     { sector: 'C', type: 'mutant', archetype: 'brute', x: 10.0, y: 0, z: -18.0, wps: [{ x: 8.0, z: -18.0 }, { x: 10.5, z: -26.0 }] },
     { sector: 'C', type: 'parasite', archetype: 'runner', x: 16.0, y: 0, z: -26.0, wps: [{ x: 16.0, z: -26.0 }, { x: 8.0, z: -26.0 }] },
     // Level 0 — Casa de Máquinas (Sector C)
     { sector: 'C', type: 'mutant', archetype: 'patroller', x: 17.0, y: 0, z: -47.0, wps: [{ x: 17.0, z: -47.0 }, { x: 17.0, z: -35.5 }] },
+    // Level 0 — Sala de Bombas (Sector C)
+    { sector: 'C', type: 'mutant', archetype: 'brute', x: 15.5, y: 0, z: -58.0, wps: [{ x: 15.5, z: -58.0 }, { x: 8.0, z: -58.0 }] },
     // Level 1 — Convés Superior (Sector A)
     { sector: 'A', type: 'mutant', archetype: 'patroller', x: -6.0, y: 4.2, z: -10.0, wps: [{ x: -6.0, z: -10.0 }, { x: 6.0, z: -10.0 }] },
     { sector: 'A', type: 'parasite', archetype: 'runner', x: 6.0, y: 4.2, z: -26.0, wps: [{ x: 6.0, z: -26.0 }, { x: 6.0, z: -12.0 }] },
@@ -1347,6 +1351,19 @@ export function createEnemyManager({
           e.state = 'INVESTIGANDO';
           e.investigateTarget = { x: playerPos.x, z: playerPos.z };
           e.investigateTimer = 4.2;
+          e.stuckTimer = 0;
+        }
+      }
+    }
+  }
+
+  function alertByNoise(playerPos, radius = 11.5) {
+    for (const e of enemies) {
+      if (e.state === 'PATRULHA' || e.state === 'INVESTIGANDO') {
+        if (Math.abs(e.root.position.y - playerPos.y) <= 1.8 && e.root.position.distanceTo(playerPos) <= radius) {
+          e.state = 'INVESTIGANDO';
+          e.investigateTarget = { x: playerPos.x, z: playerPos.z };
+          e.investigateTimer = 3.5;
           e.stuckTimer = 0;
         }
       }
@@ -2224,6 +2241,7 @@ export function createEnemyManager({
     killEnemy,
     applyHit,
     alertByGunshot,
+    alertByNoise,
     spawnGeneratorAmbush,
     spawnExtractionAmbush,
     spawnDelayedReinforcement,

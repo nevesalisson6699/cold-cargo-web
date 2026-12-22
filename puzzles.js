@@ -78,6 +78,16 @@ export function createWorldItemSpecs() {
     { id: 'rifle_ammo_machinery', type: 'ammo', ammoFor: 'rifle', amount: 30, x: 17.2, z: -49.2, y: 0, label: 'MUNIÇÃO METRALHADORA (+30)', color: 0x9aa6b0 },
     { id: 'armor_machinery', type: 'armor', amount: 50, x: 17.5, z: -34.2, y: 0, label: 'PEGAR COLETE (+50 ARMOR)', color: 0x38bdf8 },
 
+    // Level 0 — Alojamento Inundado (Setor D, y: 0)
+    { id: 'medkit_flooded', type: 'medkit', x: -18.2, z: -60.5, y: 0, label: 'KIT MÉDICO (+40 HP)', color: 0xff595e },
+    { id: 'shells_flooded', type: 'ammo', ammoFor: 'shotgun', amount: 8, x: -9.8, z: -61.2, y: 0, label: 'CARTUCHOS (+8)', color: 0xe5484d },
+    { id: 'armor_flooded', type: 'armor', amount: 50, x: -18.2, z: -52.5, y: 0, label: 'PEGAR COLETE (+50 ARMOR)', color: 0x38bdf8 },
+
+    // Level 0 — Sala de Bombas / Lastro (Setor C, y: 0)
+    { id: 'rifle_ammo_pumps', type: 'ammo', ammoFor: 'rifle', amount: 30, x: 17.5, z: -60.5, y: 0, label: 'MUNIÇÃO METRALHADORA (+30)', color: 0x9aa6b0 },
+    { id: 'smg_ammo_pumps', type: 'ammo', ammoFor: 'smg', amount: 30, x: 7.5, z: -61.2, y: 0, label: 'MUNIÇÃO SMG (+30)', color: 0xf0b429 },
+    { id: 'medkit_pumps', type: 'medkit', x: 17.6, z: -54.5, y: 0, label: 'KIT MÉDICO (+40 HP)', color: 0xff595e },
+
     // Level 1 — Convés Superior Externo (y: 4.2)
     { id: 'pickup_fuse_green', type: 'item', itemId: 'fuse_green', x: -8.5, z: -24.0, y: 4.2, label: 'FUSÍVEL VERDE', color: 0x38d964 },
     { id: 'armor_deck', type: 'armor', amount: 50, x: 9.5, z: -16.0, y: 4.2, label: 'PEGAR COLETE (+50 ARMOR)', color: 0x38bdf8 },

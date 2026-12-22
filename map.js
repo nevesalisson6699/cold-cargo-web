@@ -4,8 +4,8 @@
 // Level 2 (Y=8.4): Captain's Bridge / Passadiço (Panoramic windows, Helm, Console, Distress Radio)
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { WORLD_OBJECT_SPECS } from './puzzles.js?v=28';
-import { createTexturePack } from './textures.js?v=28';
+import { WORLD_OBJECT_SPECS } from './puzzles.js?v=29';
+import { createTexturePack } from './textures.js?v=29';
 
 export const MAP_BOUNDS = { minX: -22, maxX: 22, minZ: -64, maxZ: 34 };
 export const LEVEL_HEIGHTS = [0.0, 4.2, 8.4];
@@ -42,6 +42,8 @@ export function isIndoorsAt(x, z, y = 0) {
 export function getEnvironmentalZone(x, z, y = 0) {
   if (y < 2.2) {
     if (x >= -22 && x <= -4 && z >= -48 && z <= -32) return 'freezer';
+    if ((x >= -22 && x <= -4 && z >= -64 && z <= -48) || (x >= -4 && x <= 2.2 && z >= -60 && z <= -56)) return 'flooded';
+    if (x >= 2.2 && x <= 22 && z >= -64 && z <= -52) return 'pumps';
     if (x >= 2.2 && x <= 22 && z >= -52 && z <= -32) return 'machinery';
   }
   return null;
@@ -798,8 +800,8 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   ocean.position.y = -2.1;
   scene.add(ocean);
 
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(45.5, 5.2, 96), hullMat);
-  hull.position.set(0, -2.75, -16);
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(45.5, 5.2, 98), hullMat);
+  hull.position.set(0, -2.75, -15);
   scene.add(hull);
 
   // Lighting (Cold Fear: readable dark silhouettes + sharp cool-indoor / warm-deck contrast)
@@ -1036,7 +1038,11 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   addFloor(-13, -40, 18, 16, 0, freezerFloorMat, true);
   addWall(-13, -40, 18.4, 0.35, 16.4, H0 - 0.1, freezerCeilingMat, false);
   addWall(-22, -40, 0.4, H0, 16, 0, freezerWallMat, true);
-  addWall(-13, -48, 18, H0, 0.4, 0, freezerWallMat, true);
+  addWall(-15.85, -48, 12.3, H0, 0.4, 0, freezerWallMat, true);
+  addWall(-5.65, -48, 3.3, H0, 0.4, 0, freezerWallMat, true);
+  addWall(-8.5, -48, 2.4, 0.7, 0.4, 2.9, freezerWallMat, false);
+  addInteractiveDoor({ id: 'door_flooded', x: -8.5, y: 0, z: -48, orientation: 'NS', width: 2.4, height: 2.9, initiallyLocked: false, initiallyOpen: false, label: 'ALOJAMENTO INUNDADO' });
+  addSign('ALOJAMENTO INUNDADO', -8.5, 3.22, -47.76, 0, '#67e8f9', 'rgba(6,24,34,0.95)');
   addWall(-4, -33.9, 0.4, H0, 3.8, 0, freezerWallMat, true);
   addWall(-4, -43.1, 0.4, H0, 9.8, 0, freezerWallMat, true);
   addWall(-4, -37, 0.4, 0.7, 2.4, 2.9, freezerWallMat, false);
@@ -1143,7 +1149,11 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   addFloor(12.1, -42, 19.8, 20, 0, interiorFloorMat, true);
   addWall(12.1, -42, 20.2, 0.35, 20.4, H0 - 0.1, ceilingMat, false);
   addWall(22, -42, 0.4, H0, 20, 0, rustWallMat, true);
-  addWall(12.1, -52, 19.8, H0, 0.4, 0, rustWallMat, true);
+  addWall(6.45, -52, 8.5, H0, 0.4, 0, rustWallMat, true);
+  addWall(17.75, -52, 8.5, H0, 0.4, 0, rustWallMat, true);
+  addWall(12.1, -52, 2.8, 0.7, 0.4, 2.9, rustWallMat, false);
+  addInteractiveDoor({ id: 'door_pumps', x: 12.1, y: 0, z: -52, orientation: 'NS', width: 2.8, height: 2.9, initiallyLocked: false, initiallyOpen: false, label: 'SALA DE BOMBAS' });
+  addSign('SALA DE BOMBAS', 12.1, 3.22, -51.76, 0, '#fbbf24', 'rgba(34,18,6,0.95)');
   addWall(2.2, -33.9, 0.4, H0, 3.8, 0, rustWallMat, true);
   addWall(2.2, -45.1, 0.4, H0, 13.8, 0, rustWallMat, true);
   addWall(2.2, -37, 0.4, 0.7, 2.4, 2.9, rustWallMat, false);
@@ -1206,6 +1216,91 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   }
   addSteamVent(21.5, 1.25, -40.0, -1, 0, 3.6, 5.4, 2.2, 0);
   addSteamVent(8.8, 1.25, -44.0, -1, 0, 3.4, 5.4, 2.2, 2.7);
+
+  // --- Alojamento Inundado (Nível 0: x -22..-4, z -64..-48, Y=0) ---
+  addFloor(-13, -56, 18, 16, 0, interiorFloorMat, true);
+  addWall(-13, -56, 18.4, 0.35, 16.4, H0 - 0.1, ceilingMat, false);
+  addWall(-22, -56, 0.4, H0, 16, 0, rustWallMat, true);
+  addWall(-13, -64, 18, H0, 0.4, 0, rustWallMat, true);
+  addWall(-4, -52.4, 0.4, H0, 8.8, 0, rustWallMat, true);
+  addWall(-4, -61.6, 0.4, H0, 4.8, 0, rustWallMat, true);
+  addWall(-4, -58, 0.4, 0.7, 2.4, 2.9, rustWallMat, false);
+  // Narrow flooded crew cabins along west side (doorways at z=-52 & z=-60)
+  addWall(-17.6, -56, 8.8, H0, 0.3, 0, rustWallMat, true);
+  addWall(-13.2, -49.2, 0.3, H0, 2.4, 0, rustWallMat, true);
+  addWall(-13.2, -56, 0.3, H0, 5.2, 0, rustWallMat, true);
+  addWall(-13.2, -62.8, 0.3, H0, 2.4, 0, rustWallMat, true);
+  addCrate(-20.2, 0, -51.0, 1.8, 0.9, 1.0, true);
+  addCrate(-20.2, 0, -59.5, 1.8, 0.9, 1.0, true);
+  addPipe(-8.5, 3.2, -56, 15.0, 0.18, 'z', rustPipeMat);
+  addPipe(-15.5, 3.2, -56, 15.0, 0.16, 'z', cryoRingMat);
+  const floodWaterMat = new THREE.MeshStandardMaterial({
+    color: 0x0c2430,
+    roughness: 0.16,
+    metalness: 0.65,
+    transparent: true,
+    opacity: 0.66,
+    depthWrite: false,
+  });
+  const floodWater = new THREE.Mesh(new THREE.PlaneGeometry(17.6, 15.6), floodWaterMat);
+  floodWater.rotation.x = -Math.PI / 2;
+  floodWater.position.set(-13, 0.08, -56);
+  scene.add(floodWater);
+  const floodedLight = new THREE.PointLight(0x38bdf8, 12, 20, 1.5);
+  floodedLight.position.set(-11.5, 3.15, -56);
+  scene.add(floodedLight);
+  addFlickerBeacon(-8.5, 3.25, -51, 0x38bdf8, 0.6, 2.6);
+  addFlickerBeacon(-14.5, 3.25, -62, 0x38bdf8, 2.1, 3.1);
+
+  // --- Atalho em Loop: Alojamento Inundado <-> Sala de Bombas (x -4..2.2, z -60..-56) ---
+  addFloor(-0.9, -58, 6.2, 4.0, 0, interiorFloorMat, true);
+  addWall(-0.9, -58, 6.4, 0.35, 4.4, H0 - 0.1, ceilingMat, false);
+  addWall(-0.9, -56, 6.2, H0, 0.35, 0, rustWallMat, true);
+  addWall(-0.9, -60, 6.2, H0, 0.35, 0, rustWallMat, true);
+  const shortcutWater = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 3.6), floodWaterMat);
+  shortcutWater.rotation.x = -Math.PI / 2;
+  shortcutWater.position.set(-0.9, 0.08, -58);
+  scene.add(shortcutWater);
+  const floodedShortcutDoor = addInteractiveDoor({
+    id: 'door_flooded_shortcut',
+    x: 2.2,
+    y: 0,
+    z: -58,
+    orientation: 'EW',
+    width: 2.4,
+    height: 2.9,
+    initiallyLocked: true,
+    initiallyOpen: false,
+    label: 'ATALHO (INUNDADO / BOMBAS)',
+  });
+  floodedShortcutDoor.unlockFromSide = 'east';
+  addSign('ATALHO: INUNDADO', 2.46, 3.22, -58, Math.PI / 2, '#38d964');
+  addSign('TRANCADA POR DENTRO', 1.94, 3.22, -58, -Math.PI / 2, '#ff6b6b');
+
+  // --- Sala de Bombas / Lastro (Nível 0: x 2.2..22, z -64..-52, Y=0) ---
+  addFloor(12.1, -58, 19.8, 12, 0, interiorFloorMat, true);
+  addWall(12.1, -58, 20.2, 0.35, 12.4, H0 - 0.1, ceilingMat, false);
+  addWall(22, -58, 0.4, H0, 12, 0, rustWallMat, true);
+  addWall(12.1, -64, 19.8, H0, 0.4, 0, rustWallMat, true);
+  addWall(2.2, -54.4, 0.4, H0, 4.8, 0, rustWallMat, true);
+  addWall(2.2, -61.6, 0.4, H0, 4.8, 0, rustWallMat, true);
+  addWall(2.2, -58, 0.4, 0.7, 2.4, 2.9, rustWallMat, false);
+  // Claustrophobic ballast pumps, overhead pipes & grating rails
+  for (const px of [9.5, 14.5]) {
+    addProp(new THREE.CylinderGeometry(0.95, 1.02, 2.8, 12), steelMat, px, 1.4, -58);
+    addProp(new THREE.TorusGeometry(1.0, 0.1, 8, 16), cryoRingMat, px, 0.75, -58, Math.PI / 2);
+    addProp(new THREE.TorusGeometry(1.0, 0.1, 8, 16), hazardMat, px, 2.1, -58, Math.PI / 2);
+    addBoxCollider(px, -58, 2.1, 2.1, -0.2, 3.0);
+  }
+  addPipe(12.0, 2.95, -58, 18.0, 0.24, 'x', rustPipeMat);
+  addPipe(12.0, 3.25, -55.2, 16.0, 0.16, 'x', pipeMat);
+  buildWireRailing(6.2, -55.2, 9.2, -55.2, 0, false);
+  buildWireRailing(15.0, -61.2, 18.2, -61.2, 0, false);
+  addHazardStrip(12.1, 0, -53.2, 3.2, 0.65);
+  addHazardStrip(12.1, 0, -62.0, 14.0, 0.55);
+  addEmergencyLight(12.1, 3.3, -58, true, 13);
+  addFlickerBeacon(6.5, 3.25, -55, 0xff7a2f, 1.1, 2.9);
+  addFlickerBeacon(18.5, 3.25, -61.5, 0xd93a2b, 2.6, 3.4);
 
   // Staircases 0 -> 1
   addStaircase({ x: 0, width: 3.8, zStart: -22, yStart: 0, zEnd: -32, yEnd: 4.2 }); // North interior hatch stair
@@ -1537,7 +1632,12 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
 
           // Câmara Frigorífica (Level 0, Y=0)
           placeGlbProp('Barrel_3', -20.5, 0, -34.0, 1.05, 0.4);
-          placeGlbProp('Box_wide_wood', -10.2, 0, -46.8, 0.95, 0);
+          placeGlbProp('Box_wide_wood', -12.6, 0, -46.8, 0.95, 0);
+
+          // Alojamento Inundado (Level 0, Y=0)
+          placeGlbProp('Barrel_1', -5.6, 0, -50.2, 1.05, 0.3);
+          placeGlbProp('Box_wood', -5.8, 0, -62.2, 0.95, 0.1);
+          placeGlbProp('Metal_cabinet_2', -20.8, 0, -54.5, 1.9, Math.PI / 2);
 
           // Casa de Máquinas (Level 0, Y=0 — grounded via Box3.min.y)
           placeGlbProp('Generator', 19.6, 0, -48.5, 2.3, -Math.PI / 2);
@@ -1546,6 +1646,12 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
           placeGlbProp('Barrel_1', 19.8, 0, -42.5, 1.05, 0.2);
           placeGlbProp('Barrel_2', 20.4, 0, -43.6, 1.05, 1.4);
           placeGlbProp('Ventilation_2', 19.6, 0, -45.2, 1.35, -Math.PI / 2);
+
+          // Sala de Bombas (Level 0, Y=0 — grounded via Box3.min.y)
+          placeGlbProp('Generator', 19.8, 0, -58.0, 2.2, -Math.PI / 2);
+          placeGlbProp('Liquid_reservoir_1', 4.6, 0, -62.2, 2.5, 0);
+          placeGlbProp('Barrel_2', 19.8, 0, -62.2, 1.05, 0.8);
+          placeGlbProp('Metal_cabinet_1', 4.4, 0, -53.8, 1.9, Math.PI / 2);
 
           // Convés Superior & Proa (Level 1, Y=4.2)
           placeGlbProp('Liquid_reservoir_1', 15.5, Y1, 6.0, 3.2, 0);
@@ -1734,6 +1840,24 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   let nextLightningTimer = 9 + Math.random() * 6;
   let lightningFlashTimer = 0;
   let generatorActive = false;
+  let nextTensionTimer = 26 + Math.random() * 22;
+  let tensionFlickerTimer = 0;
+  let tensionEventsCount = 0;
+
+  function triggerTensionFlicker(onHullCreak = null) {
+    tensionFlickerTimer = 1.4;
+    tensionEventsCount += 1;
+    onHullCreak?.();
+    return tensionEventsCount;
+  }
+
+  function getMapOptimizationStats() {
+    return {
+      tensionEventsCount,
+      emergencyLightCount: emergencyLights.length,
+      emergencyLightsVisible: emergencyLights.every((l) => l.visible),
+    };
+  }
 
   function setGraphicsQuality(level) {
     activeRainCount = level === 'low' ? 240 : level === 'high' ? 800 : 560;
@@ -1790,7 +1914,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     updateHelicopter(0, false, 0, 0);
   }
 
-  function update(dt, timeSec, isIndoors, graphicsQuality, onThunder) {
+  function update(dt, timeSec, isIndoors, graphicsQuality, onThunder, playerY = 0, onHullCreak = null) {
     // Slide doors horizontally along wall axis
     for (const d of Object.values(doors)) {
       if (d.isEW) d.panel.position.z = THREE.MathUtils.lerp(d.panel.position.z, d.targetSlide, Math.min(1, dt * 7));
@@ -1853,39 +1977,59 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
       s.mesh.scale.setScalar(0.8 + t * 1.6);
     }
 
-    // Gentle low mist animation inside Câmara Frigorífica
-    for (let i = 0; i < coldMistPuffs.length; i++) {
-      const m = coldMistPuffs[i];
-      m.mesh.position.set(
-        m.baseX + Math.sin(timeSec * 0.35 + m.phase) * 0.45,
-        m.baseY + Math.sin(timeSec * 0.55 + m.phase) * 0.04,
-        m.baseZ + Math.cos(timeSec * 0.3 + m.phase) * 0.45
-      );
-      m.mesh.material.opacity = 0.13 + 0.05 * Math.sin(timeSec * 0.7 + m.phase);
+    // Level 0-only particles (cold mist & steam jets) skipped when on upper decks/bridge
+    if (playerY < 2.2) {
+      for (let i = 0; i < coldMistPuffs.length; i++) {
+        const m = coldMistPuffs[i];
+        m.mesh.position.set(
+          m.baseX + Math.sin(timeSec * 0.35 + m.phase) * 0.45,
+          m.baseY + Math.sin(timeSec * 0.55 + m.phase) * 0.04,
+          m.baseZ + Math.cos(timeSec * 0.3 + m.phase) * 0.45
+        );
+        m.mesh.material.opacity = 0.13 + 0.05 * Math.sin(timeSec * 0.7 + m.phase);
+      }
+
+      for (let i = 0; i < steamVents.length; i++) {
+        const v = steamVents[i];
+        const cycle = (timeSec + v.phase) % v.period;
+        const active = cycle < v.activeDur;
+        const telegraph = !active && cycle > v.period - 0.45;
+        for (let j = 0; j < v.puffs.length; j++) {
+          const p = v.puffs[j];
+          if (!active && !telegraph) {
+            p.mesh.visible = false;
+            continue;
+          }
+          p.mesh.visible = true;
+          const t = (timeSec * (active ? 2.4 : 1.1) + p.frac) % 1;
+          const reach = active ? v.length * t : 0.7 * t;
+          p.mesh.position.set(
+            v.x + v.dirX * reach,
+            v.y + Math.sin(timeSec * 9 + j) * 0.09 + t * 0.35,
+            v.z + v.dirZ * reach + Math.cos(timeSec * 7 + j) * 0.09
+          );
+          p.mesh.scale.setScalar(active ? 0.8 + t * 2.1 : 0.35 + t * 0.5);
+          p.mat.opacity = active ? (1 - t * 0.72) * 0.52 : (1 - t) * 0.2;
+        }
+      }
     }
 
-    // Periodic steam jets inside Casa de Máquinas (with subtle telegraph before firing)
-    for (let i = 0; i < steamVents.length; i++) {
-      const v = steamVents[i];
-      const cycle = (timeSec + v.phase) % v.period;
-      const active = cycle < v.activeDur;
-      const telegraph = !active && cycle > v.period - 0.45;
-      for (let j = 0; j < v.puffs.length; j++) {
-        const p = v.puffs[j];
-        if (!active && !telegraph) {
-          p.mesh.visible = false;
-          continue;
-        }
-        p.mesh.visible = true;
-        const t = (timeSec * (active ? 2.4 : 1.1) + p.frac) % 1;
-        const reach = active ? v.length * t : 0.7 * t;
-        p.mesh.position.set(
-          v.x + v.dirX * reach,
-          v.y + Math.sin(timeSec * 9 + j) * 0.09 + t * 0.35,
-          v.z + v.dirZ * reach + Math.cos(timeSec * 7 + j) * 0.09
-        );
-        p.mesh.scale.setScalar(active ? 0.8 + t * 2.1 : 0.35 + t * 0.5);
-        p.mat.opacity = active ? (1 - t * 0.72) * 0.52 : (1 - t) * 0.2;
+    // Dynamic tension micro-events: temporary emergency light intensity dip + distant hull creak (never toggles visible/castShadow)
+    if (isIndoors) {
+      nextTensionTimer -= dt;
+      if (nextTensionTimer <= 0 && tensionFlickerTimer <= 0) {
+        nextTensionTimer = 28 + Math.random() * 24;
+        triggerTensionFlicker(onHullCreak);
+      }
+    }
+    if (tensionFlickerTimer > 0) {
+      tensionFlickerTimer = Math.max(0, tensionFlickerTimer - dt);
+      const baseInt = generatorActive ? 16 : 12;
+      const dip = tensionFlickerTimer > 0 ? (Math.sin(timeSec * 38) > 0.25 ? 0.22 : 0.85) : 1.0;
+      const bulbHex = dip < 0.5 ? 0x2a1414 : generatorActive ? 0x8ef0b2 : 0xff453a;
+      for (let i = 0; i < emergencyLights.length; i++) {
+        emergencyLights[i].intensity = tensionFlickerTimer > 0 ? baseInt * dip : baseInt;
+        emergencyBulbs[i].color.setHex(tensionFlickerTimer > 0 ? bulbHex : generatorActive ? 0x8ef0b2 : 0xff453a);
       }
     }
 
@@ -1911,10 +2055,12 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
       rainGeo.attributes.position.needsUpdate = true;
     }
 
-    for (let i = 0; i < oceanPosAttr.count; i++) {
-      oceanPosAttr.setZ(i, Math.sin(oceanBaseX[i] * 0.06 + timeSec * 1.3) * 0.65 + Math.cos(oceanBaseY[i] * 0.055 + timeSec * 1.0) * 0.55);
+    if (!isIndoors) {
+      for (let i = 0; i < oceanPosAttr.count; i++) {
+        oceanPosAttr.setZ(i, Math.sin(oceanBaseX[i] * 0.06 + timeSec * 1.3) * 0.65 + Math.cos(oceanBaseY[i] * 0.055 + timeSec * 1.0) * 0.55);
+      }
+      oceanPosAttr.needsUpdate = true;
     }
-    oceanPosAttr.needsUpdate = true;
 
     nextLightningTimer -= dt;
     if (nextLightningTimer <= 0) {
@@ -2008,9 +2154,12 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
       { sector: 'B', name: 'CAB 04', x: 2.2, z: -12, w: 9.8, d: 8 },
       { sector: 'D', name: 'PORÃO DE CARGA', x: -22, z: -32, w: 19.8, d: 20 },
       { sector: 'C', name: 'MÁQUINAS', x: 2.2, z: -32, w: 19.8, d: 20 },
-      { sector: 'D', name: 'FRIGORÍFICA', x: -22, z: -48, w: 18, d: 16 },
+      { sector: 'D', name: 'FRIGORÍFICA', x: -22, z: -48, w: 18, d: 16, zone: 'freezer' },
+      { sector: 'D', name: 'INUNDADO', x: -22, z: -64, w: 18, d: 16, zone: 'flooded' },
       { sector: 'B', name: 'ATALHO', x: -4, z: -39, w: 6.2, d: 4 },
-      { sector: 'C', name: 'CASA MÁQ.', x: 2.2, z: -52, w: 19.8, d: 20 },
+      { sector: 'B', name: 'ATALHO', x: -4, z: -60, w: 6.2, d: 4, zone: 'flooded' },
+      { sector: 'C', name: 'CASA MÁQ.', x: 2.2, z: -52, w: 19.8, d: 20, zone: 'machinery' },
+      { sector: 'C', name: 'BOMBAS', x: 2.2, z: -64, w: 19.8, d: 12, zone: 'pumps' },
     ],
     1: [
       { sector: 'A', name: 'CONVÉS SUPERIOR', x: -20, z: -38, w: 40, d: 54 },
@@ -2037,7 +2186,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     const pad = 18;
     const minX = -24;
     const maxX = 24;
-    const minZ = activeFloor === 2 ? -24 : activeFloor === 1 ? -66 : -55;
+    const minZ = activeFloor === 2 ? -24 : -66;
     const maxZ = activeFloor === 2 ? 10 : activeFloor === 1 ? 26 : 36;
     const spanX = maxX - minX;
     const spanZ = maxZ - minZ;
@@ -2075,6 +2224,15 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
         ctx.strokeStyle = r.sector === currentSector ? '#7cc4fa' : '#ff4d4f';
       }
       ctx.fillRect(sx, sy, sw, sh);
+      if (visited && r.zone) {
+        ctx.fillStyle =
+          r.zone === 'freezer'
+            ? 'rgba(124,200,255,0.16)'
+            : r.zone === 'flooded'
+            ? 'rgba(20,148,175,0.22)'
+            : 'rgba(255,146,48,0.16)';
+        ctx.fillRect(sx, sy, sw, sh);
+      }
       ctx.lineWidth = r.sector === currentSector ? 1.8 : 1.1;
       ctx.strokeRect(sx, sy, sw, sh);
       ctx.fillStyle = visited ? 'rgba(226,237,248,0.68)' : 'rgba(148,163,184,0.45)';
@@ -2208,6 +2366,8 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     update,
     updateHelicopter,
     triggerBossBreach,
+    triggerTensionFlicker,
+    getMapOptimizationStats,
     getArenaLightingState,
     getLoadedAssetsCount: () => loadedGlbPropsCount,
     drawMinimap,
