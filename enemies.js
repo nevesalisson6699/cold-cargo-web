@@ -1,5 +1,5 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired)
-import { createCharacterTexturePack } from './textures.js?v=5';
+import { createCharacterTexturePack } from './textures.js?v=6';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -33,6 +33,7 @@ export function createEnemyManager({
   scene,
   shootables,
   resolveHorizontalCollision,
+  getFloorHeight,
   onPlayerDamage,
   onParasiteAlert,
   onEnemySound,
@@ -167,9 +168,9 @@ export function createEnemyManager({
     return { hpBarGroup, hpFill, hpFillMat };
   }
 
-  function createMutant({ id, startX, startZ, waypoints, isReinforcement = false }) {
+  function createMutant({ id, startX, startY = 0, startZ, waypoints, isReinforcement = false }) {
     const root = new THREE.Group();
-    root.position.set(startX, 0, startZ);
+    root.position.set(startX, startY, startZ);
     scene.add(root);
 
     const bodyPivot = new THREE.Group();
@@ -327,9 +328,9 @@ export function createEnemyManager({
     };
   }
 
-  function createParasite({ id, startX, startZ, waypoints, isReinforcement = false }) {
+  function createParasite({ id, startX, startY = 0, startZ, waypoints, isReinforcement = false }) {
     const root = new THREE.Group();
-    root.position.set(startX, 0, startZ);
+    root.position.set(startX, startY, startZ);
     scene.add(root);
 
     const bodyPivot = new THREE.Group();
@@ -443,23 +444,23 @@ export function createEnemyManager({
 
   let nextId = 1;
 
-  // Pool of valid spawn points across 132x224m ship (strictly > 60m away from stern boat spawn (0, 48))
+  // Pool of valid spawn points across Level 0 (Y=0) & Level 1 (Y=4.2), all far from stern boat spawn (0,0,26)
   const SPAWN_POOL = [
-    // Tank Deck walkways (far north side)
-    { sector: 'A', type: 'mutant', archetype: 'patroller', x: -12.0, z: -20.0, wps: [{ x: -12.0, z: -20.0 }, { x: 12.0, z: -20.0 }] },
-    { sector: 'A', type: 'parasite', archetype: 'runner', x: 16.0, z: -12.0, wps: [{ x: 16.0, z: -12.0 }, { x: 0.0, z: -26.0 }] },
-    // Ala de Alojamentos (corridor, lounge, cabins, mess)
-    { sector: 'B', type: 'mutant', archetype: 'stalker', x: 0.0, z: -56.0, wps: [{ x: -6.0, z: -56.0 }, { x: 6.0, z: -56.0 }, { x: 0, z: -72.0 }] },
-    { sector: 'B', type: 'parasite', archetype: 'runner', x: -8.0, z: -72.0, wps: [{ x: -8.0, z: -72.0 }, { x: 8.0, z: -72.0 }] },
-    { sector: 'B', type: 'mutant', archetype: 'patroller', x: 14.0, z: -60.0, wps: [{ x: 12.0, z: -50.0 }, { x: 14.0, z: -74.0 }] },
-    // Praça de Máquinas
-    { sector: 'C', type: 'mutant', archetype: 'brute', x: 36.0, z: -54.0, wps: [{ x: 32.0, z: -50.0 }, { x: 40.0, z: -80.0 }] },
-    { sector: 'C', type: 'parasite', archetype: 'runner', x: 56.0, z: -68.0, wps: [{ x: 56.0, z: -50.0 }, { x: 56.0, z: -88.0 }] },
-    // Porão de Carga
-    { sector: 'D', type: 'mutant', archetype: 'brute', x: -42.0, z: -64.0, wps: [{ x: -36.0, z: -56.0 }, { x: -52.0, z: -76.0 }] },
-    { sector: 'D', type: 'parasite', archetype: 'runner', x: -54.0, z: -60.0, wps: [{ x: -54.0, z: -48.0 }, { x: -54.0, z: -80.0 }] },
-    // Ponte de Comando
-    { sector: 'E', type: 'mutant', archetype: 'stalker', x: 0.0, z: -108.0, wps: [{ x: -10.0, z: -106.0 }, { x: 10.0, z: -106.0 }] },
+    // Level 0 — Central Corridor & Cabins (Sector B)
+    { sector: 'B', type: 'mutant', archetype: 'stalker', x: 0.0, y: 0, z: -2.0, wps: [{ x: 0.0, z: -2.0 }, { x: 0.0, z: 6.0 }] },
+    { sector: 'B', type: 'parasite', archetype: 'runner', x: -6.0, y: 0, z: -8.0, wps: [{ x: -6.0, z: -8.0 }, { x: -4.2, z: -8.0 }] },
+    { sector: 'B', type: 'mutant', archetype: 'patroller', x: 6.0, y: 0, z: -8.0, wps: [{ x: 6.0, z: -8.0 }, { x: 4.2, z: -8.0 }] },
+    // Level 0 — Porão de Carga (Sector D)
+    { sector: 'D', type: 'mutant', archetype: 'brute', x: -12.0, y: 0, z: -24.0, wps: [{ x: -10.0, z: -20.0 }, { x: -16.0, z: -22.0 }] },
+    { sector: 'D', type: 'parasite', archetype: 'runner', x: -16.0, y: 0, z: -18.0, wps: [{ x: -16.0, z: -18.0 }, { x: -8.0, z: -18.0 }] },
+    // Level 0 — Praça de Máquinas (Sector C)
+    { sector: 'C', type: 'mutant', archetype: 'brute', x: 10.0, y: 0, z: -18.0, wps: [{ x: 8.0, z: -18.0 }, { x: 10.5, z: -26.0 }] },
+    { sector: 'C', type: 'parasite', archetype: 'runner', x: 16.0, y: 0, z: -26.0, wps: [{ x: 16.0, z: -26.0 }, { x: 8.0, z: -26.0 }] },
+    // Level 1 — Convés Superior (Sector A)
+    { sector: 'A', type: 'mutant', archetype: 'patroller', x: -6.0, y: 4.2, z: -10.0, wps: [{ x: -6.0, z: -10.0 }, { x: 6.0, z: -10.0 }] },
+    { sector: 'A', type: 'parasite', archetype: 'runner', x: 6.0, y: 4.2, z: -26.0, wps: [{ x: 6.0, z: -26.0 }, { x: 6.0, z: -12.0 }] },
+    // Level 1 — Proa / Arena Final (Sector E)
+    { sector: 'E', type: 'mutant', archetype: 'stalker', x: 0.0, y: 4.2, z: -44.0, wps: [{ x: -8.0, z: -44.0 }, { x: 8.0, z: -44.0 }] },
   ];
 
   function shuffle(arr) {
@@ -476,6 +477,7 @@ export function createEnemyManager({
     const e = factory({
       id: nextId++,
       startX: spec.x,
+      startY: spec.y ?? 0,
       startZ: spec.z,
       waypoints: spec.wps,
       isReinforcement,
@@ -504,15 +506,16 @@ export function createEnemyManager({
   }
 
   let activeBoss = null;
-  function spawnBoss(x = 0, z = -142) {
+  function spawnBoss(x = 0, y = 4.2, z = -52) {
     if (activeBoss && activeBoss.state !== 'MORTO') return activeBoss;
     activeBoss = spawnFromSpec({
       sector: 'E',
       type: 'mutant',
       archetype: 'boss',
       x,
+      y,
       z,
-      wps: [{ x: -12.0, z: -142 }, { x: 12.0, z: -142 }],
+      wps: [{ x: -8.0, z: -52 }, { x: 8.0, z: -52 }],
     }, true);
     return activeBoss;
   }
@@ -575,16 +578,18 @@ export function createEnemyManager({
   function spawnGeneratorAmbush() {
     enemies.push(createParasite({
       id: nextId++,
-      startX: 6.0,
-      startZ: -66.0,
-      waypoints: [{ x: -6.0, z: -66.0 }, { x: 6.0, z: -66.0 }],
+      startX: 0.0,
+      startY: 0,
+      startZ: -12.0,
+      waypoints: [{ x: 0.0, z: -12.0 }, { x: 0.0, z: -2.0 }],
       isReinforcement: true,
     }));
     enemies.push(createMutant({
       id: nextId++,
-      startX: 12.0,
-      startZ: -20.0,
-      waypoints: [{ x: -6.0, z: -20.0 }, { x: 12.0, z: -20.0 }],
+      startX: 8.0,
+      startY: 4.2,
+      startZ: -18.0,
+      waypoints: [{ x: 6.0, z: -12.0 }, { x: 8.0, z: -28.0 }],
       isReinforcement: true,
     }));
   }
@@ -592,16 +597,18 @@ export function createEnemyManager({
   function spawnExtractionAmbush() {
     enemies.push(createParasite({
       id: nextId++,
-      startX: -12.0,
-      startZ: -130.0,
-      waypoints: [{ x: 0, z: -136.0 }, { x: -12.0, z: -130.0 }],
+      startX: -8.0,
+      startY: 4.2,
+      startZ: -44.0,
+      waypoints: [{ x: -8.0, z: -44.0 }, { x: 0, z: -48.0 }],
       isReinforcement: true,
     }));
     enemies.push(createMutant({
       id: nextId++,
-      startX: 12.0,
-      startZ: -130.0,
-      waypoints: [{ x: 0, z: -136.0 }, { x: 12.0, z: -130.0 }],
+      startX: 8.0,
+      startY: 4.2,
+      startZ: -44.0,
+      waypoints: [{ x: 8.0, z: -44.0 }, { x: 0, z: -48.0 }],
       isReinforcement: true,
     }));
   }
@@ -643,7 +650,7 @@ export function createEnemyManager({
       const radius = enemy.type === 'parasite' ? PARASITE_RADIUS : ENEMY_RADIUS;
       resolveHorizontalCollision(pos, radius);
     }
-    pos.y = 0;
+    if (getFloorHeight) pos.y = getFloorHeight(pos.x, pos.z, pos.y);
   }
 
   function killEnemy(enemy, wasHeadCrush = false, playerPos = null) {
@@ -653,7 +660,8 @@ export function createEnemyManager({
     enemy.hpBarGroup.visible = false;
     removeHitMeshesFromShootables(enemy);
     applyKnockbackAwayFrom(enemy, playerPos, MIN_CORPSE_SEPARATION);
-    enemy.root.position.y = 0;
+    const fy = getFloorHeight ? getFloorHeight(enemy.root.position.x, enemy.root.position.z, enemy.root.position.y) : enemy.root.position.y;
+    enemy.root.position.y = fy;
     enemy.bodyPivot.rotation.x = enemy.type === 'parasite' ? Math.PI : -Math.PI / 2;
     enemy.bodyPivot.position.y = enemy.type === 'parasite' ? 0.36 : 0.22;
     if (enemy.type === 'mutant') {
@@ -665,11 +673,11 @@ export function createEnemyManager({
     enemy.bodyMat.emissive.setHex(0x000000);
 
     enemy.headMesh.getWorldPosition(tmpHeadWorld);
-    tmpHeadWorld.y = Math.max(0.25, tmpHeadWorld.y);
+    tmpHeadWorld.y = Math.max(fy + 0.25, tmpHeadWorld.y);
     spawnBloodBurst(tmpHeadWorld, wasHeadCrush ? 14 : enemy.type === 'parasite' ? 7 : 9);
 
     if (!enemy.looted) {
-      enemy.lootGroup.position.set(enemy.root.position.x + 0.55, 0, enemy.root.position.z + 0.35);
+      enemy.lootGroup.position.set(enemy.root.position.x + 0.55, fy, enemy.root.position.z + 0.35);
       enemy.lootGroup.visible = true;
     }
   }
@@ -738,12 +746,13 @@ export function createEnemyManager({
     resolveHorizontalCollision(pos, radius);
     pos.z += dz;
     resolveHorizontalCollision(pos, radius);
+    if (getFloorHeight) pos.y = getFloorHeight(pos.x, pos.z, pos.y);
     return Math.hypot(pos.x - startX, pos.z - startZ);
   }
 
   const probePos = new THREE.Vector3();
   function isDirectionClear(pos, dirX, dirZ, probeDist, radius) {
-    probePos.set(pos.x + dirX * probeDist, 0, pos.z + dirZ * probeDist);
+    probePos.set(pos.x + dirX * probeDist, pos.y, pos.z + dirZ * probeDist);
     const tx = probePos.x;
     const tz = probePos.z;
     resolveHorizontalCollision(probePos, radius);
@@ -785,7 +794,7 @@ export function createEnemyManager({
   function pickWanderPoint(enemy, radius) {
     const angle = Math.random() * Math.PI * 2;
     const dist = 2.0 + Math.random() * 4.5;
-    probePos.set(enemy.startX + Math.cos(angle) * dist, 0, enemy.startZ + Math.sin(angle) * dist);
+    probePos.set(enemy.startX + Math.cos(angle) * dist, enemy.root.position.y, enemy.startZ + Math.sin(angle) * dist);
     resolveHorizontalCollision(probePos, radius + 0.25);
     return { x: probePos.x, z: probePos.z };
   }
@@ -867,10 +876,10 @@ export function createEnemyManager({
         }
       }
 
+      const sameFloor = Math.abs(playerPos.y - pos.y) < 2.2;
       if (e.state === 'MORTO') {
         e.hpBarGroup.visible = false;
-        e.root.position.y = 0;
-        if (!e.looted) {
+        if (!e.looted && sameFloor) {
           e.lootGroup.rotation.y += dt * 0.85;
           const lootDist = e.lootGroup.position.distanceTo(playerPos);
           const d = Math.min(dist, lootDist);
@@ -886,7 +895,7 @@ export function createEnemyManager({
         e.bodyPivot.rotation.x = THREE.MathUtils.lerp(e.bodyPivot.rotation.x, -Math.PI / 2, dt * 10);
         e.bodyPivot.position.y = THREE.MathUtils.lerp(e.bodyPivot.position.y, 0.22, dt * 10);
         e.downedTimer -= dt;
-        if (dist <= INTERACT_DIST && dist < bestDist) {
+        if (sameFloor && dist <= INTERACT_DIST && dist < bestDist) {
           bestDist = dist;
           bestInteract = { type: 'finish', enemy: e, label: '[E] FINALIZAR', css: 'finish' };
         }
@@ -961,6 +970,7 @@ export function createEnemyManager({
         const other = enemies[j];
         if (other === e) continue;
         if (other.state === 'MORTO' || other.state === 'DERRUBADO') continue;
+        if (Math.abs(other.root.position.y - pos.y) > 2.2) continue;
         const sx = pos.x - other.root.position.x;
         const sz = pos.z - other.root.position.z;
         const sd = Math.hypot(sx, sz);
@@ -977,8 +987,8 @@ export function createEnemyManager({
           onEnemySound?.('growl', e.type, dist, pan);
         }
         tmpForward.set(-Math.sin(e.root.rotation.y), 0, -Math.cos(e.root.rotation.y));
-        let detected = dist <= 4.5;
-        if (!detected && dist <= detectDist && dist > 0.01) {
+        let detected = sameFloor && dist <= 4.5;
+        if (!detected && sameFloor && dist <= detectDist && dist > 0.01) {
           const dot = tmpForward.dot(tmpToPlayer.clone().divideScalar(dist));
           if (dot > 0.25) detected = true;
         }
@@ -1045,8 +1055,8 @@ export function createEnemyManager({
       }
 
       if (e.state === 'PERSEGUINDO' || e.state === 'ATACANDO') {
-        // Lose interest & investigate last known spot if player escapes far away
-        if (dist > detectDist * 2.1 && !e.damaged) {
+        // Lose interest & investigate last known spot if player escapes far away or changes floor
+        if ((!sameFloor || dist > detectDist * 2.1) && !e.damaged) {
           e.state = 'INVESTIGANDO';
           e.investigateTarget = { x: playerPos.x, z: playerPos.z };
           e.investigateTimer = 3.5;
@@ -1157,6 +1167,7 @@ export function createEnemyManager({
       state: e.state,
       hp: Math.max(0, Math.round(e.hp)),
       x: Number(e.root.position.x.toFixed(3)),
+      y: Number(e.root.position.y.toFixed(3)),
       z: Number(e.root.position.z.toFixed(3)),
       downedTimer: Number(Math.max(0, e.downedTimer).toFixed(2)),
       looted: e.looted,
@@ -1169,6 +1180,7 @@ export function createEnemyManager({
       if (e.state !== 'PATRULHA' && e.state !== 'PERSEGUINDO' && e.state !== 'ATACANDO') {
         continue;
       }
+      if (Math.abs(playerPos.y - e.root.position.y) >= 2.2) continue;
       const minDist = e.type === 'parasite' ? 0.9 : 0.95;
       let dx = playerPos.x - e.root.position.x;
       let dz = playerPos.z - e.root.position.z;

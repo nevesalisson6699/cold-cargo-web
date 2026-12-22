@@ -1,62 +1,142 @@
-// 132x224m Cryo-Gas Freighter Map (v13.0 — 3x real scale)
-// Sectors: A (Boat/Cryo Tanks), B (Quarters: 6 cabins + lounge + laundry + mess/kitchen),
-//          C (Engine Hall), D (Cargo Hold), E (Bridge + Bow Boss Arena / Helipad)
+// 3-Floor Cold Fear-inspired Freighter Map (v14.0)
+// Level 0 (Y=0.0): Stern Boat Dock + Enclosed Claustrophobic Interior (Infirmary, Galley/Mess, 4 Cabins, Cargo Hold, Engine Room)
+// Level 1 (Y=4.2): Wet Stormy Upper Deck (Wire-mesh rails, 3 Cryo Tanks, Smokestack w/ smoke, Bow Boss Arena / Helipad)
+// Level 2 (Y=8.4): Captain's Bridge / Passadiço (Panoramic windows, Helm, Console, Distress Radio)
 
-import { WORLD_OBJECT_SPECS } from './puzzles.js?v=5';
-import { createTexturePack } from './textures.js?v=5';
+import { WORLD_OBJECT_SPECS } from './puzzles.js?v=6';
+import { createTexturePack } from './textures.js?v=6';
 
-export const MAP_BOUNDS = { minX: -66, maxX: 66, minZ: -164, maxZ: 60 }; // 132 x 224 m
+export const MAP_BOUNDS = { minX: -22, maxX: 22, minZ: -64, maxZ: 34 };
+export const LEVEL_HEIGHTS = [0.0, 4.2, 8.4];
 
 export const SECTORS = {
-  A: { id: 'A', name: 'Setor A — Popa / Bote & Tanques Criogênicos' },
-  B: { id: 'B', name: 'Setor B — Ala de Alojamentos' },
+  A: { id: 'A', name: 'Setor A — Bote & Convés dos Tanques' },
+  B: { id: 'B', name: 'Setor B — Alojamentos, Enfermaria & Refeitório' },
   C: { id: 'C', name: 'Setor C — Praça de Máquinas' },
   D: { id: 'D', name: 'Setor D — Porão de Carga' },
-  E: { id: 'E', name: 'Setor E — Ponte & Proa (Arena Final)' },
+  E: { id: 'E', name: 'Setor E — Sala do Capitão & Proa' },
 };
 
-export function getSectorAt(x, z) {
-  if (z <= -96 && x >= -36 && x <= 36) return 'E';
-  if (z < -36 && x > 24) return 'C';
-  if (z < -36 && x < -24) return 'D';
-  if (z < -36 && x >= -24 && x <= 24) return 'B';
-  return 'A';
+export function getFloorLevel(y = 0) {
+  if (y >= 6.5) return 2;
+  if (y >= 2.2) return 1;
+  return 0;
 }
 
-export function isIndoorsAt(x, z) {
-  return (
-    (z <= -36 && z >= -96 && x >= -24 && x <= 24) ||
-    (z <= -36 && z >= -102 && x > 24 && x <= 66) ||
-    (z <= -36 && z >= -104 && x < -24 && x >= -66) ||
-    (z <= -96 && z >= -120 && x >= -24 && x <= 24)
-  );
+export function getSectorAt(x, z, y = 0) {
+  if (y >= 6.5 || (y >= 2.2 && z <= -38)) return 'E';
+  if (y >= 2.2) return 'A';
+  if (z >= 16) return 'A';
+  if (z < -12 && x > 2.2) return 'C';
+  if (z < -12 && x < -2.2) return 'D';
+  return 'B';
+}
+
+export function isIndoorsAt(x, z, y = 0) {
+  if (y < 2.2) return z < 16;
+  if (y >= 7.0 && x >= -10 && x <= 10 && z >= -18 && z <= -4) return true;
+  return false;
 }
 
 export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   const colliders = [];
+  const floors = [];
+  const ramps = [];
   const doors = {};
   const emergencyLights = [];
   const emergencyBulbs = [];
   const flickerBeacons = [];
-  const containerSpecs = [];
+  const smokePuffs = [];
   const interactables = {};
 
-  const STORM_BG_COLOR = new THREE.Color(0x050b14);
-  const INDOOR_BG_COLOR = new THREE.Color(0x020408);
-  const LIGHTNING_BG_COLOR = new THREE.Color(0x23354f);
+  const STORM_BG_COLOR = new THREE.Color(0x07101c);
+  const INDOOR_BG_COLOR = new THREE.Color(0x03070b);
+  const LIGHTNING_BG_COLOR = new THREE.Color(0x283e5c);
 
-  function addBoxCollider(cx, cz, sx, sz) {
-    const c = { minX: cx - sx / 2, maxX: cx + sx / 2, minZ: cz - sz / 2, maxZ: cz + sz / 2, enabled: true };
+  function addBoxCollider(cx, cz, sx, sz, minY = -0.5, maxY = 3.8) {
+    const c = {
+      minX: cx - sx / 2,
+      maxX: cx + sx / 2,
+      minZ: cz - sz / 2,
+      maxZ: cz + sz / 2,
+      minY,
+      maxY,
+      enabled: true,
+    };
     colliders.push(c);
     return c;
   }
 
+  function addFloorZone(cx, cz, sx, sz, y) {
+    floors.push({ minX: cx - sx / 2, maxX: cx + sx / 2, minZ: cz - sz / 2, maxZ: cz + sz / 2, y });
+  }
+
+  function getFloorHeight(x, z, currentY = null) {
+    const rampCandidates = [];
+    const floorCandidates = [];
+
+    for (let i = 0; i < ramps.length; i++) {
+      const r = ramps[i];
+      if (x >= r.minX && x <= r.maxX && z >= r.minZ - 0.25 && z <= r.maxZ + 0.25) {
+        const span = r.zEnd - r.zStart;
+        const t = Math.abs(span) > 0.001 ? THREE.MathUtils.clamp((z - r.zStart) / span, 0, 1) : 0;
+        const ry = THREE.MathUtils.lerp(r.yStart, r.yEnd, t);
+        if (currentY === null || Math.abs(ry - currentY) <= 1.8) {
+          rampCandidates.push(ry);
+        }
+      }
+    }
+
+    for (let i = 0; i < floors.length; i++) {
+      const f = floors[i];
+      if (x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ) {
+        if (currentY === null || f.y <= currentY + 1.05) {
+          floorCandidates.push(f.y);
+        }
+      }
+    }
+
+    if (currentY === null) {
+      const all = rampCandidates.concat(floorCandidates);
+      if (all.length === 0) return 0;
+      let min = all[0];
+      for (let i = 1; i < all.length; i++) if (all[i] < min) min = all[i];
+      return min;
+    }
+
+    if (rampCandidates.length > 0) {
+      let best = rampCandidates[0];
+      let bestD = Math.abs(best - currentY);
+      for (let i = 1; i < rampCandidates.length; i++) {
+        const d = Math.abs(rampCandidates[i] - currentY);
+        if (d < bestD) { best = rampCandidates[i]; bestD = d; }
+      }
+      return best;
+    }
+
+    if (floorCandidates.length > 0) {
+      let best = floorCandidates[0];
+      let bestD = Math.abs(best - currentY);
+      for (let i = 1; i < floorCandidates.length; i++) {
+        const d = Math.abs(floorCandidates[i] - currentY);
+        if (d < bestD) { best = floorCandidates[i]; bestD = d; }
+      }
+      return best;
+    }
+
+    return currentY;
+  }
+
   function resolveHorizontalCollision(pos, radius) {
-    pos.x = THREE.MathUtils.clamp(pos.x, -65.2 + radius, 65.2 - radius);
-    pos.z = THREE.MathUtils.clamp(pos.z, -163.2 + radius, 59.2 - radius);
+    pos.x = THREE.MathUtils.clamp(pos.x, -21.6 + radius, 21.6 - radius);
+    pos.z = THREE.MathUtils.clamp(pos.z, -63.4 + radius, 33.4 - radius);
+
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
       if (!c.enabled) continue;
+      // Ignore colliders on other floors
+      if (pos.y + 1.8 <= c.minY || pos.y + 0.15 >= c.maxY) continue;
+
       const nx = THREE.MathUtils.clamp(pos.x, c.minX, c.maxX);
       const nz = THREE.MathUtils.clamp(pos.z, c.minZ, c.maxZ);
       const dx = pos.x - nx;
@@ -87,81 +167,120 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
 
   // Shared cached materials
   const deckMat = new THREE.MeshStandardMaterial({
-    color: 0xaebbc9,
-    map: texPack.cloneRepeat(texPack.deckFloor.map, 22, 18),
-    bumpMap: texPack.cloneRepeat(texPack.deckFloor.bumpMap, 22, 18),
-    bumpScale: 0.04,
-    roughnessMap: texPack.cloneRepeat(texPack.deckFloor.roughnessMap, 22, 18),
-    roughness: 0.84,
-    metalness: 0.35,
+    color: 0xa0b0c2,
+    map: texPack.cloneRepeat(texPack.deckFloor.map, 10, 20),
+    bumpMap: texPack.cloneRepeat(texPack.deckFloor.bumpMap, 10, 20),
+    bumpScale: 0.045,
+    roughnessMap: texPack.cloneRepeat(texPack.deckFloor.roughnessMap, 10, 20),
+    roughness: 0.72,
+    metalness: 0.42,
   });
   const interiorFloorMat = new THREE.MeshStandardMaterial({
-    color: 0xc2ccd6,
-    map: texPack.cloneRepeat(texPack.interiorFloor.map, 10, 10),
-    bumpMap: texPack.cloneRepeat(texPack.interiorFloor.bumpMap, 10, 10),
-    bumpScale: 0.035,
-    roughnessMap: texPack.cloneRepeat(texPack.interiorFloor.roughnessMap, 10, 10),
-    roughness: 0.82,
-    metalness: 0.38,
+    color: 0xadb8c2,
+    map: texPack.cloneRepeat(texPack.interiorFloor.map, 8, 8),
+    bumpMap: texPack.cloneRepeat(texPack.interiorFloor.bumpMap, 8, 8),
+    bumpScale: 0.04,
+    roughnessMap: texPack.cloneRepeat(texPack.interiorFloor.roughnessMap, 8, 8),
+    roughness: 0.76,
+    metalness: 0.42,
   });
-  const hullMat = new THREE.MeshStandardMaterial({ color: 0x141b23, roughness: 0.9, metalness: 0.25 });
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: 0xb5c2cf,
-    map: texPack.cloneRepeat(texPack.metalWall.map, 6, 2),
-    bumpMap: texPack.cloneRepeat(texPack.metalWall.bumpMap, 6, 2),
-    bumpScale: 0.045,
-    roughness: 0.85,
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x182028, roughness: 0.88, metalness: 0.28 });
+  const rustWallMat = new THREE.MeshStandardMaterial({
+    color: 0xa8b2b8,
+    map: texPack.cloneRepeat(texPack.rustWall.map, 3, 1),
+    bumpMap: texPack.cloneRepeat(texPack.rustWall.bumpMap, 3, 1),
+    bumpScale: 0.055,
+    roughnessMap: texPack.cloneRepeat(texPack.rustWall.roughnessMap, 3, 1),
+    roughness: 0.88,
     metalness: 0.28,
   });
-  const innerWallMat = new THREE.MeshStandardMaterial({
-    color: 0xc7d0d8,
-    map: texPack.cloneRepeat(texPack.metalWall.map, 4, 2),
-    bumpMap: texPack.cloneRepeat(texPack.metalWall.bumpMap, 4, 2),
-    bumpScale: 0.04,
-    roughness: 0.84,
-    metalness: 0.26,
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0xb2bec9,
+    map: texPack.cloneRepeat(texPack.metalWall.map, 3, 1),
+    bumpMap: texPack.cloneRepeat(texPack.metalWall.bumpMap, 3, 1),
+    bumpScale: 0.045,
+    roughness: 0.82,
+    metalness: 0.32,
   });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x2a3440, roughness: 0.92, metalness: 0.15 });
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x677482, roughness: 0.45, metalness: 0.65 });
-  const pipeMat = new THREE.MeshStandardMaterial({ color: 0x5c6b7a, roughness: 0.42, metalness: 0.72 });
-  const rustPipeMat = new THREE.MeshStandardMaterial({ color: 0x764c36, roughness: 0.72, metalness: 0.42 });
-  const ductMat = new THREE.MeshStandardMaterial({ color: 0x4b5764, map: texPack.duct.map, roughness: 0.58, metalness: 0.58 });
-  const crateMat = new THREE.MeshStandardMaterial({ color: 0xd0c2b0, map: texPack.crate.map, bumpMap: texPack.crate.bumpMap, bumpScale: 0.05, roughness: 0.86, metalness: 0.1 });
-  const crateDarkMat = new THREE.MeshStandardMaterial({ color: 0x3b4855, map: texPack.metalWall.map, roughness: 0.68, metalness: 0.42 });
-  const hazardMat = new THREE.MeshBasicMaterial({ map: texPack.cloneRepeat(texPack.hazard.map, 6, 1), transparent: true, opacity: 0.78 });
-  const coolStripMat = new THREE.MeshBasicMaterial({ color: 0x9ec5e8 });
-  const cryoTankMat = new THREE.MeshStandardMaterial({ color: 0xb7c9d8, map: texPack.metalWall.map, roughness: 0.38, metalness: 0.64 });
-  const cryoRingMat = new THREE.MeshStandardMaterial({ color: 0x3b4d5f, roughness: 0.48, metalness: 0.72 });
+  const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x2a333b, roughness: 0.9, metalness: 0.2 });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x6f7f8f, roughness: 0.42, metalness: 0.68 });
+  const wireRailMat = new THREE.MeshStandardMaterial({
+    map: texPack.cloneRepeat(texPack.wireMesh.map, 6, 1),
+    transparent: true,
+    side: THREE.DoubleSide,
+    roughness: 0.5,
+    metalness: 0.6,
+    depthWrite: false,
+  });
+  const pipeMat = new THREE.MeshStandardMaterial({ color: 0x627382, roughness: 0.4, metalness: 0.72 });
+  const rustPipeMat = new THREE.MeshStandardMaterial({ color: 0x764b34, roughness: 0.72, metalness: 0.4 });
+  const ductMat = new THREE.MeshStandardMaterial({
+    color: 0x566472,
+    map: texPack.duct.map,
+    bumpMap: texPack.duct.bumpMap,
+    bumpScale: 0.035,
+    roughness: 0.58,
+    metalness: 0.58,
+  });
+  const crateMat = new THREE.MeshStandardMaterial({
+    color: 0xd0c2b0,
+    map: texPack.crate.map,
+    bumpMap: texPack.crate.bumpMap,
+    bumpScale: 0.05,
+    roughness: 0.84,
+    metalness: 0.1,
+  });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x3b4856, map: texPack.metalWall.map, roughness: 0.58, metalness: 0.52 });
+  const cryoTankMat = new THREE.MeshStandardMaterial({ color: 0xc2d3e2, map: texPack.metalWall.map, roughness: 0.36, metalness: 0.66 });
+  const cryoRingMat = new THREE.MeshStandardMaterial({ color: 0x3a4c5e, roughness: 0.46, metalness: 0.74 });
+  const hazardMat = new THREE.MeshBasicMaterial({ map: texPack.cloneRepeat(texPack.hazard.map, 4, 1), transparent: true, opacity: 0.8 });
+  const fluorMat = new THREE.MeshBasicMaterial({ color: 0x86e8cf });
+  const amberGlowMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
+  const redGlowMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
   const cryoGlowMat = new THREE.MeshBasicMaterial({ color: 0x5cc8ff });
-  const bunkMat = new THREE.MeshStandardMaterial({ color: 0x3f4c58, roughness: 0.85, metalness: 0.15 });
-  const mattressMat = new THREE.MeshStandardMaterial({ color: 0x5e6974, roughness: 0.92, metalness: 0.02 });
-  const screenCyanMat = new THREE.MeshBasicMaterial({ color: 0x2ea0c8 });
-  const screenGreenMat = new THREE.MeshBasicMaterial({ color: 0x38b86a });
+  const bunkMat = new THREE.MeshStandardMaterial({ color: 0x3c4a58, roughness: 0.78, metalness: 0.25 });
+  const mattressMat = new THREE.MeshStandardMaterial({ color: 0x737d85, roughness: 0.94, metalness: 0.02 });
+  const bloodStainMat = new THREE.MeshBasicMaterial({ color: 0x4d1012, transparent: true, opacity: 0.78, depthWrite: false });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x6ea8c9, transparent: true, opacity: 0.24, roughness: 0.1, metalness: 0.8, side: THREE.DoubleSide });
+  const screenCyanMat = new THREE.MeshBasicMaterial({ color: 0x2ec4e8 });
+  const screenGreenMat = new THREE.MeshBasicMaterial({ color: 0x38d964 });
 
-  function addFloor(cx, cz, w, d, mat = deckMat, y = -0.1) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), mat);
-    m.position.set(cx, y, cz);
+  // Helpers
+  function addFloor(cx, cz, w, d, y = 0, mat = interiorFloorMat, registerZone = true) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), mat);
+    m.position.set(cx, y - 0.12, cz);
     m.receiveShadow = true;
     shootables.push(m);
     cameraObstacles.push(m);
     scene.add(m);
+    if (registerZone) addFloorZone(cx, cz, w, d, y);
     return m;
   }
 
-  function addWall(cx, cy, cz, w, h, d, mat = wallMat, collide = true) {
+  function addWall(cx, cz, w, h, d, yBase = 0, mat = rustWallMat, collide = true) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(cx, cy, cz);
+    m.position.set(cx, yBase + h / 2, cz);
     m.castShadow = true;
     m.receiveShadow = true;
     shootables.push(m);
     cameraObstacles.push(m);
     scene.add(m);
-    if (collide) addBoxCollider(cx, cz, w, d);
+    if (collide) addBoxCollider(cx, cz, w, d, yBase - 0.2, yBase + h + 0.15);
     return m;
   }
 
-  function addPipe(x, y, z, len, radius = 0.24, axis = 'z', mat = pipeMat) {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 10), mat);
+  function addProp(geo, mat, x, y, z, rotX = 0, rotY = 0, rotZ = 0) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    if (rotX) m.rotation.x = rotX;
+    if (rotY) m.rotation.y = rotY;
+    if (rotZ) m.rotation.z = rotZ;
+    scene.add(m);
+    return m;
+  }
+
+  function addPipe(x, y, z, len, radius = 0.12, axis = 'z', mat = pipeMat) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 8), mat);
     m.position.set(x, y, z);
     if (axis === 'x') m.rotation.z = Math.PI / 2;
     else if (axis === 'z') m.rotation.x = Math.PI / 2;
@@ -170,151 +289,234 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   }
 
   function addDuct(x, y, z, w, h, d) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), ductMat);
-    m.position.set(x, y, z);
-    scene.add(m);
-    return m;
+    return addProp(new THREE.BoxGeometry(w, h, d), ductMat, x, y, z);
   }
 
-  function addHazardStrip(x, z, w, d) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), hazardMat);
-    m.rotation.x = -Math.PI / 2;
-    m.position.set(x, 0.02, z);
-    scene.add(m);
-    return m;
+  function addHazardStrip(x, y, z, w, d) {
+    return addProp(new THREE.PlaneGeometry(w, d), hazardMat, x, y + 0.02, z, -Math.PI / 2);
   }
 
-  function addCeilingStrip(x, y, z, w, d) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.09, d), coolStripMat);
-    m.position.set(x, y, z);
-    scene.add(m);
-    return m;
+  function addFluorTube(x, y, z, len = 1.6, axis = 'z') {
+    const w = axis === 'x' ? len : 0.14;
+    const d = axis === 'z' ? len : 0.14;
+    addProp(new THREE.BoxGeometry(w + 0.12, 0.06, d + 0.12), steelMat, x, y + 0.04, z);
+    return addProp(new THREE.BoxGeometry(w, 0.07, d), fluorMat, x, y - 0.01, z);
   }
 
   function addFlickerBeacon(x, y, z, baseHex = 0xff9f1c, phase = 0, rate = 3.2) {
     const mat = new THREE.MeshBasicMaterial({ color: baseHex });
-    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.32), mat);
-    bulb.position.set(x, y, z);
-    scene.add(bulb);
+    addProp(new THREE.BoxGeometry(0.24, 0.18, 0.24), mat, x, y, z);
     flickerBeacons.push({ mat, base: new THREE.Color(baseHex), dim: new THREE.Color(baseHex).multiplyScalar(0.18), phase, rate });
   }
 
-  function addEmergencyLight(x, y, z, initialRed = true) {
-    const bulbMat = new THREE.MeshBasicMaterial({ color: initialRed ? 0xff2a2a : 0xffd39b });
-    const bulb = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.16, 0.34), bulbMat);
-    bulb.position.set(x, y, z);
-    scene.add(bulb);
-    const light = new THREE.PointLight(initialRed ? 0xff3b30 : 0xffb86b, initialRed ? 22 : 28, 38, 1.4);
-    light.position.set(x, y - 0.5, z);
+  function addEmergencyLight(x, y, z, initialRed = true, distance = 18) {
+    const bulbMat = new THREE.MeshBasicMaterial({ color: initialRed ? 0xff453a : 0x86e8cf });
+    addProp(new THREE.BoxGeometry(0.85, 0.12, 0.24), bulbMat, x, y, z);
+    const light = new THREE.PointLight(initialRed ? 0xff453a : 0x90ecd6, initialRed ? 12 : 14, distance, 1.4);
+    light.position.set(x, y - 0.28, z);
     scene.add(light);
     emergencyLights.push(light);
     emergencyBulbs.push(bulbMat);
   }
 
-  function addSign(text, x, y, z, rotY = 0, color = '#d8e8f8') {
+  function addSign(text, x, y, z, rotY = 0, fg = '#e2edf8', bg = 'rgba(10,16,24,0.92)', cross = false) {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 64;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = 'rgba(10, 16, 24, 0.9)';
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 256, 64);
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = fg;
     ctx.lineWidth = 4;
     ctx.strokeRect(2, 2, 252, 60);
-    ctx.fillStyle = color;
+    if (cross) {
+      ctx.fillStyle = '#ff2a2a';
+      ctx.fillRect(16, 26, 28, 12);
+      ctx.fillRect(24, 18, 12, 28);
+      ctx.fillRect(212, 26, 28, 12);
+      ctx.fillRect(220, 18, 12, 28);
+    }
+    ctx.fillStyle = fg;
     ctx.font = 'bold 24px Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 128, 34);
     const tex = new THREE.CanvasTexture(canvas);
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05), new THREE.MeshBasicMaterial({ map: tex }));
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.48), new THREE.MeshBasicMaterial({ map: tex }));
     mesh.position.set(x, y, z);
     mesh.rotation.y = rotY;
     scene.add(mesh);
   }
 
-  function buildRailSegment(x1, z1, x2, z2) {
+  function buildWireRailing(x1, z1, x2, z2, yBase = 4.2, collide = false) {
     const len = Math.hypot(x2 - x1, z2 - z1);
     const angle = Math.atan2(x2 - x1, z2 - z1);
     const g = new THREE.Group();
-    g.position.set((x1 + x2) / 2, 0, (z1 + z2) / 2);
+    g.position.set((x1 + x2) / 2, yBase, (z1 + z2) / 2);
     g.rotation.y = angle;
-    for (const h of [1.2, 0.65]) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, len), railMat);
+    const meshPanel = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.05), wireRailMat);
+    meshPanel.rotation.y = Math.PI / 2;
+    meshPanel.position.y = 0.56;
+    g.add(meshPanel);
+    for (const h of [1.14, 0.08]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.07, len), railMat);
       bar.position.y = h;
       g.add(bar);
     }
-    const postCount = Math.max(2, Math.round(len / 8) + 1);
+    const postCount = Math.max(2, Math.round(len / 4.5) + 1);
     for (let i = 0; i < postCount; i++) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.25, 0.12), railMat);
-      post.position.set(0, 0.625, (i / (postCount - 1) - 0.5) * len);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.2, 0.09), railMat);
+      post.position.set(0, 0.6, (i / (postCount - 1) - 0.5) * len);
       g.add(post);
     }
     scene.add(g);
-  }
-
-  function addContainer(x, z, w, h, d, color, stacked = false) {
-    const mat = new THREE.MeshStandardMaterial({
-      color,
-      map: texPack.cloneRepeat(texPack.container.map, Math.max(1, Math.round(Math.max(w, d) / 4)), 1),
-      bumpMap: texPack.cloneRepeat(texPack.container.bumpMap, Math.max(1, Math.round(Math.max(w, d) / 4)), 1),
-      bumpScale: 0.06,
-      roughness: 0.78,
-      metalness: 0.28,
-    });
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(x, h / 2, z);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    shootables.push(m);
-    cameraObstacles.push(m);
-    scene.add(m);
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.2, d + 0.14), crateDarkMat);
-    trim.position.set(x, h - 0.1, z);
-    scene.add(trim);
-    if (stacked) {
-      const top = new THREE.Mesh(new THREE.BoxGeometry(w, h * 0.9, d), mat);
-      top.position.set(x, h + h * 0.45, z);
-      scene.add(top);
+    if (collide) {
+      const isX = Math.abs(x2 - x1) >= Math.abs(z2 - z1);
+      addBoxCollider((x1 + x2) / 2, (z1 + z2) / 2, isX ? len : 0.35, isX ? 0.35 : len, yBase - 0.2, yBase + 2.6);
     }
-    addBoxCollider(x, z, w, d);
-    containerSpecs.push({ x, z, w, d, color });
-    return m;
   }
 
-  function addInteractiveDoor({ id, x, z, orientation, width = 5.0, height = 4.2, initiallyLocked = true, initiallyOpen = false, label }) {
+  function addStaircase({ x, width, zStart, yStart, zEnd, yEnd }) {
+    const minZ = Math.min(zStart, zEnd);
+    const maxZ = Math.max(zStart, zEnd);
+    const minY = Math.min(yStart, yEnd);
+    const maxY = Math.max(yStart, yEnd);
+    ramps.push({ minX: x - width / 2, maxX: x + width / 2, minZ, maxZ, zStart, yStart, zEnd, yEnd });
+
+    const steps = 14;
+    const dz = (zEnd - zStart) / steps;
+    const dy = (yEnd - yStart) / steps;
+    const stepD = Math.abs(dz) + 0.08;
+    const stepGeo = new THREE.BoxGeometry(width - 0.16, 0.14, stepD);
+    for (let i = 0; i < steps; i++) {
+      const sy = yStart + dy * (i + 0.5);
+      const sz = zStart + dz * (i + 0.5);
+      const m = new THREE.Mesh(stepGeo, steelMat);
+      m.position.set(x, sy - 0.06, sz);
+      m.receiveShadow = true;
+      scene.add(m);
+    }
+    // Side handrails & inclined stringers
+    const runLen = Math.hypot(zEnd - zStart, yEnd - yStart);
+    const slope = Math.atan2(yEnd - yStart, zStart - zEnd);
+    const midZ = (zStart + zEnd) / 2;
+    const midY = (yStart + yEnd) / 2;
+    for (const side of [-1, 1]) {
+      const sx = x + side * (width / 2);
+      const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, runLen), railMat);
+      stringer.position.set(sx, midY, midZ);
+      stringer.rotation.x = slope;
+      scene.add(stringer);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, runLen), railMat);
+      rail.position.set(sx, midY + 1.0, midZ);
+      rail.rotation.x = slope;
+      scene.add(rail);
+      addBoxCollider(sx, midZ, 0.22, Math.abs(zEnd - zStart), minY - 0.4, maxY + 2.4);
+    }
+  }
+
+  function addInteractiveDoor({ id, x, y = 0, z, orientation = 'EW', width = 2.4, height = 2.9, initiallyLocked = false, initiallyOpen = false, label = 'PORTA' }) {
     const group = new THREE.Group();
-    group.position.set(x, 0, z);
+    group.position.set(x, y, z);
     scene.add(group);
     const isEW = orientation === 'EW';
-    const sx = isEW ? 0.45 : width;
-    const sz = isEW ? width : 0.45;
+    const sx = isEW ? 0.24 : width;
+    const sz = isEW ? width : 0.24;
+
     const panelMat = new THREE.MeshStandardMaterial({
-      color: initiallyLocked ? 0x9b4646 : 0x457a5f,
+      color: initiallyLocked ? 0x8f3a3a : 0x456072,
       map: texPack.metalWall.map,
       bumpMap: texPack.metalWall.bumpMap,
-      bumpScale: 0.045,
-      roughness: 0.62,
+      bumpScale: 0.04,
+      roughness: 0.58,
       metalness: 0.52,
     });
     const panel = new THREE.Mesh(new THREE.BoxGeometry(sx, height, sz), panelMat);
     panel.position.y = height / 2;
     panel.castShadow = true;
+    panel.receiveShadow = true;
     group.add(panel);
     shootables.push(panel);
     cameraObstacles.push(panel);
-    const statusMat = new THREE.MeshBasicMaterial({ color: initiallyLocked ? 0xff2a2a : 0x38d964 });
-    const indicator = new THREE.Mesh(new THREE.BoxGeometry(isEW ? 0.6 : 1.2, 0.26, isEW ? 1.2 : 0.6), statusMat);
-    indicator.position.y = height + 0.25;
+
+    const statusMat = new THREE.MeshBasicMaterial({
+      color: initiallyLocked ? 0xff2a2a : initiallyOpen ? 0x38d964 : 0xf0b429,
+    });
+    const indicator = new THREE.Mesh(new THREE.BoxGeometry(isEW ? 0.3 : 0.55, 0.14, isEW ? 0.55 : 0.3), statusMat);
+    indicator.position.y = height + 0.15;
     group.add(indicator);
-    const collider = addBoxCollider(x, z, sx, sz);
-    const door = { id, x, z, width, orientation, label, locked: initiallyLocked, open: initiallyOpen, group, panel, panelMat, statusMat, collider, targetY: initiallyOpen ? height - 0.2 : 0 };
+
+    const collider = addBoxCollider(x, z, sx, sz, y - 0.2, y + height + 0.2);
+    collider.enabled = !initiallyOpen;
+    const slideDist = initiallyOpen ? width - 0.22 : 0;
+    if (isEW) panel.position.z = slideDist;
+    else panel.position.x = slideDist;
+
+    const door = {
+      id, x, y, z, width, height, orientation, label, isEW,
+      locked: initiallyLocked,
+      open: initiallyOpen,
+      initiallyLocked,
+      initiallyOpen,
+      group, panel, panelMat, statusMat, collider,
+      targetSlide: slideDist,
+    };
     doors[id] = door;
     return door;
   }
 
-  // Ocean & Hull (132 x 224 m ship!)
-  const oceanGeo = new THREE.PlaneGeometry(1100, 1100, 32, 32);
+  function toggleDoor(doorId) {
+    const d = doors[doorId];
+    if (!d || d.locked) return false;
+    d.open = !d.open;
+    d.targetSlide = d.open ? d.width - 0.22 : 0;
+    d.collider.enabled = !d.open;
+    d.statusMat.color.setHex(d.open ? 0x38d964 : 0xf0b429);
+    return d.open;
+  }
+
+  function unlockDoor(doorId) {
+    const d = doors[doorId];
+    if (!d) return;
+    d.locked = false;
+    d.open = true;
+    d.targetSlide = d.width - 0.22;
+    d.collider.enabled = false;
+    d.panelMat.color.setHex(0x3a6b54);
+    d.statusMat.color.setHex(0x38d964);
+  }
+
+  function addContainer(x, y, z, w, h, d, color) {
+    const mat = new THREE.MeshStandardMaterial({
+      color,
+      map: texPack.cloneRepeat(texPack.container.map, Math.max(1, Math.round(Math.max(w, d) / 2.6)), 1),
+      bumpMap: texPack.cloneRepeat(texPack.container.bumpMap, Math.max(1, Math.round(Math.max(w, d) / 2.6)), 1),
+      bumpScale: 0.055,
+      roughness: 0.78,
+      metalness: 0.28,
+    });
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y + h / 2, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    shootables.push(m);
+    cameraObstacles.push(m);
+    scene.add(m);
+    addProp(new THREE.BoxGeometry(w + 0.08, 0.14, d + 0.08), steelMat, x, y + h - 0.07, z);
+    addBoxCollider(x, z, w, d, y - 0.2, y + h + 0.2);
+  }
+
+  function addCrate(x, y, z, w = 1.2, h = 1.0, d = 1.2, collide = true) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), crateMat);
+    m.position.set(x, y + h / 2, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    scene.add(m);
+    if (collide) addBoxCollider(x, z, w, d, y - 0.2, y + h + 0.2);
+  }
+
+  // Ocean & Outer Hull
+  const oceanGeo = new THREE.PlaneGeometry(520, 520, 28, 28);
   const oceanPosAttr = oceanGeo.attributes.position;
   const oceanBaseX = new Float32Array(oceanPosAttr.count);
   const oceanBaseY = new Float32Array(oceanPosAttr.count);
@@ -322,30 +524,30 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     oceanBaseX[i] = oceanPosAttr.getX(i);
     oceanBaseY[i] = oceanPosAttr.getY(i);
   }
-  const ocean = new THREE.Mesh(oceanGeo, new THREE.MeshStandardMaterial({ color: 0x050e1c, roughness: 0.36, metalness: 0.65 }));
+  const ocean = new THREE.Mesh(oceanGeo, new THREE.MeshStandardMaterial({ color: 0x051020, roughness: 0.34, metalness: 0.68 }));
   ocean.rotation.x = -Math.PI / 2;
-  ocean.position.y = -3.4;
+  ocean.position.y = -2.1;
   scene.add(ocean);
 
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(134, 4.2, 226), hullMat);
-  hull.position.set(0, -2.12, -52);
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(45.5, 5.2, 96), hullMat);
+  hull.position.set(0, -2.75, -16);
   scene.add(hull);
 
-  // Lighting (reused dynamically for indoor vs. outdoor contrast)
-  const BASE_HEMI_OUT = 0.56;
-  const BASE_HEMI_IN_OFF = 0.22;
-  const BASE_HEMI_IN_ON = 0.38;
-  const hemiLight = new THREE.HemisphereLight(0x4f739e, 0x0e141c, BASE_HEMI_OUT);
+  // Lighting (Cold Fear: readable dark silhouettes + sharp cool-indoor / warm-deck contrast)
+  const BASE_HEMI_OUT = 0.62;
+  const BASE_HEMI_IN_OFF = 0.34;
+  const BASE_HEMI_IN_ON = 0.48;
+  const hemiLight = new THREE.HemisphereLight(0x5d82ad, 0x16202a, BASE_HEMI_OUT);
   scene.add(hemiLight);
 
   const BASE_MOON_INTENSITY = 0.72;
   const moonLight = new THREE.DirectionalLight(0x88b2e6, BASE_MOON_INTENSITY);
-  moonLight.position.set(45, 78, 52);
+  moonLight.position.set(22, 46, 26);
   moonLight.castShadow = true;
   moonLight.shadow.mapSize.set(2048, 2048);
-  moonLight.shadow.camera.near = 10;
-  moonLight.shadow.camera.far = 260;
-  const sd = 85;
+  moonLight.shadow.camera.near = 4;
+  moonLight.shadow.camera.far = 140;
+  const sd = 48;
   moonLight.shadow.camera.left = -sd;
   moonLight.shadow.camera.right = sd;
   moonLight.shadow.camera.top = sd;
@@ -354,327 +556,354 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   scene.add(moonLight);
 
   const lightningLight = new THREE.DirectionalLight(0xcfe4ff, 0);
-  lightningLight.position.set(-55, 85, 65);
+  lightningLight.position.set(-28, 44, 24);
   scene.add(lightningLight);
 
-  const deckLight = new THREE.PointLight(0x9bc0e8, 28, 85, 1.3);
-  deckLight.position.set(0, 18, 20);
+  const deckLight = new THREE.PointLight(0xffb463, 22, 44, 1.35);
+  deckLight.position.set(0, 10.5, -14);
   scene.add(deckLight);
 
-  // =========================================================================
-  // SECTOR A — POPA / BOTE & CONVÉS DOS TANQUES CRIOGÊNICOS (x: -66..66, z: -36..60)
-  // =========================================================================
-  addFloor(0, 12, 132, 96, deckMat);
-  buildRailSegment(-66, -36, -66, 60);
-  buildRailSegment(66, -36, 66, 60);
-  buildRailSegment(-66, 60, 66, 60);
-  addBoxCollider(-66.2, 12, 0.6, 96);
-  addBoxCollider(66.2, 12, 0.6, 96);
-  addBoxCollider(0, 60.2, 132, 0.6);
-
-  // Guide strips from stern boat straight toward superstructure doorway
-  const stripMat = new THREE.MeshBasicMaterial({ color: 0x4b5c6e });
-  for (const sx of [-6, 6]) {
-    const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 86), stripMat);
-    strip.rotation.x = -Math.PI / 2;
-    strip.position.set(sx, 0.02, 10);
-    scene.add(strip);
-  }
-  addHazardStrip(0, -34, 9.0, 1.6);
-
-  // Infiltration Boat docked at stern (0, -1.6, 62.5) + watch radio desk near spawn (0, 48)
-  const boatGroup = new THREE.Group();
-  boatGroup.position.set(0, -1.8, 62.5);
-  boatGroup.add(new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.4, 11.0), crateDarkMat));
-  const boatLamp = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 10), cryoGlowMat);
-  boatLamp.position.set(0, 1.6, -4.4);
-  boatGroup.add(boatLamp);
-  scene.add(boatGroup);
-  addFlickerBeacon(-4.2, 3.0, 50.0, 0x5cc8ff, 0.9, 1.6);
-  addFlickerBeacon(4.2, 3.0, 50.0, 0x5cc8ff, 2.2, 1.6);
-
-  // Extraction Raft at stern (0, 54)
-  const raftGroup = new THREE.Group();
-  raftGroup.position.set(WORLD_OBJECT_SPECS.raft.x, 0, WORLD_OBJECT_SPECS.raft.z);
-  const raftBase = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.85, 3.2), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 }));
-  raftBase.position.y = 0.42;
-  raftGroup.add(raftBase);
-  const raftBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
-  const raftBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 12), raftBeaconMat);
-  raftBeacon.position.set(0, 1.9, 0);
-  raftGroup.add(raftBeacon);
-  const raftLight = new THREE.PointLight(0xff2a2a, 16, 26, 1.4);
-  raftLight.position.set(0, 2.1, 0);
-  raftGroup.add(raftLight);
-  scene.add(raftGroup);
-  addBoxCollider(WORLD_OBJECT_SPECS.raft.x, WORLD_OBJECT_SPECS.raft.z, 4.8, 3.2);
-  interactables.raft = { group: raftGroup, beaconMat: raftBeaconMat, light: raftLight };
-
-  // 3 Giant Spherical Cryogenic Tanks (r = 8.5 m) interconnected by elevated steel pipelines
-  for (const [tx, tz] of [[-38, 12], [-38, -14], [38, -14]]) {
-    const tank = new THREE.Mesh(new THREE.SphereGeometry(8.5, 22, 16), cryoTankMat);
-    tank.position.set(tx, 10.5, tz);
-    tank.castShadow = true;
-    scene.add(tank);
-    const band = new THREE.Mesh(new THREE.TorusGeometry(8.6, 0.42, 8, 28), cryoRingMat);
-    band.rotation.x = Math.PI / 2;
-    band.position.set(tx, 10.5, tz);
-    scene.add(band);
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), cryoGlowMat);
-    beacon.position.set(tx, 19.3, tz);
-    scene.add(beacon);
-    addBoxCollider(tx, tz, 11, 11);
-  }
-  addPipe(-38, 16.5, -1, 26, 0.75, 'z', cryoRingMat);
-  addPipe(0, 16.8, -14, 76, 0.75, 'x', cryoRingMat);
-  // Smokestack / exhaust funnel
-  const stack = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.4, 18, 14), rustPipeMat);
-  stack.position.set(36, 16, -34);
-  scene.add(stack);
-  const stackBand = new THREE.Mesh(new THREE.CylinderGeometry(3.65, 3.85, 2.2, 14), hazardMat);
-  stackBand.position.set(36, 21.5, -34);
-  scene.add(stackBand);
-
-  // Deck containers (sightlines & cover, leaving central corridor wide open)
-  addContainer(-22, 26, 6, 4.2, 14, 0x7a3f2d, true);
-  addContainer(22, 26, 6, 4.2, 14, 0x253c56, true);
-  addContainer(48, 14, 6, 4.2, 16, 0x2f4a3c, true);
-  addContainer(-54, 28, 6, 4.2, 14, 0x4c5661, false);
-  addContainer(54, 34, 6, 4.2, 14, 0x7a3f2d, false);
-
-  // Superstructure facade facing deck at z = -36 (open doorway at x: -3..3)
-  const H = 8.4;
-  addWall(-45, H / 2, -36, 42, H, 0.9, wallMat, true);
-  addWall(45, H / 2, -36, 42, H, 0.9, wallMat, true);
-  addWall(-13.5, H / 2, -36, 21, H, 0.9, wallMat, true);
-  addWall(13.5, H / 2, -36, 21, H, 0.9, wallMat, true);
-  addWall(0, 6.4, -36, 6, 4.0, 0.9, wallMat, false);
-  addSign('SETOR B — ALOJAMENTOS', 0, 5.8, -35.4, 0, '#9fc4e8');
-  addFlickerBeacon(-4.5, 4.8, -35.3, 0xff9f1c, 0.4, 2.8);
-  addFlickerBeacon(4.5, 4.8, -35.3, 0xff9f1c, 1.9, 2.8);
+  const stackRedLight = new THREE.PointLight(0xff3b30, 18, 24, 1.4);
+  stackRedLight.position.set(13.5, 13.5, -8);
+  scene.add(stackRedLight);
 
   // =========================================================================
-  // SECTOR B — ALA DE ALOJAMENTOS (x: -24..24, z: -96..-36, 48x60m)
-  // 6 side crew cabins + Lounge/Meeting + Laundry/Bathrooms + Mess Hall/Kitchen
+  // NÍVEL 0 — INTERIOR FECHADO (Y = 0.0, teto ~3.6m, corredores estreitos)
   // =========================================================================
-  addFloor(0, -66, 48, 60, interiorFloorMat);
-  addWall(0, H, -66, 49, 0.6, 61, roofMat, false);
+  const H0 = 3.6;
 
-  // West wall x = -24 (doorway to Cargo Hold D at z = -66, width 5)
-  addWall(-24, H / 2, -49.75, 0.7, H, 27.5, innerWallMat, true);
-  addWall(-24, H / 2, -82.25, 0.7, H, 27.5, innerWallMat, true);
-  addWall(-24, 6.4, -66, 0.7, 4.0, 5.0, innerWallMat, false);
-  addSign('D: PORÃO', -23.5, 5.2, -66, Math.PI / 2, '#9fc4e8');
+  // Stern Boat Boarding Dock (x: -8..12, z: 16..34)
+  addFloor(2, 25, 20, 18, 0, deckMat);
+  buildWireRailing(-8, 16, -8, 34, 0, true);
+  buildWireRailing(-8, 34, 12, 34, 0, true);
+  buildWireRailing(12, 16, 12, 34, 0, true);
+  // Docked Infiltration Boat behind spawn (0, 0, 26)
+  const boat = new THREE.Group();
+  boat.position.set(0, -1.2, 37.2);
+  boat.add(new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.0, 6.2), steelMat));
+  const boatLamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), cryoGlowMat);
+  boatLamp.position.set(0, 1.1, -2.6);
+  boat.add(boatLamp);
+  scene.add(boat);
+  addFlickerBeacon(-2.5, 2.2, 28, 0x5cc8ff, 0.8, 1.4);
+  addFlickerBeacon(2.5, 2.2, 28, 0xffb347, 2.1, 1.8);
+  addSign('ENTRADA DO CASCO', 0, 3.0, 16.4, 0, '#9fc4e8');
 
-  // East wall x = 24 (doorway to Engine Room C at z = -66, width 5)
-  addWall(24, H / 2, -49.75, 0.7, H, 27.5, innerWallMat, true);
-  addWall(24, H / 2, -82.25, 0.7, H, 27.5, innerWallMat, true);
-  addWall(24, 6.4, -66, 0.7, 4.0, 5.0, innerWallMat, false);
-  addSign('C: MÁQUINAS', 23.5, 5.2, -66, -Math.PI / 2, '#ff9f1c');
+  // Interior Floor Slabs & Ceiling (leaving north hatch clean under upper deck)
+  addFloor(0, -2, 4.6, 36, 0, interiorFloorMat); // Central corridor x: -2.3..2.3, z: -20..16
+  addFloor(0, -21, 4.6, 4, 0, interiorFloorMat); // Stair landing z: -23..-19
+  addFloor(-7.1, 9, 9.8, 10, 0, interiorFloorMat); // Infirmary
+  addFloor(7.1, 9, 9.8, 10, 0, interiorFloorMat); // Galley / Mess
+  addFloor(-7.1, 0, 9.8, 8, 0, interiorFloorMat); // Cabin 01
+  addFloor(7.1, 0, 9.8, 8, 0, interiorFloorMat); // Cabin 02
+  addFloor(-7.1, -8, 9.8, 8, 0, interiorFloorMat); // Cabin 03
+  addFloor(7.1, -8, 9.8, 8, 0, interiorFloorMat); // Cabin 04
+  addFloor(-12.1, -22, 19.8, 20, 0, interiorFloorMat); // Cargo Hold (D)
+  addFloor(12.1, -22, 19.8, 20, 0, interiorFloorMat); // Engine Room (C)
 
-  // North wall z = -96 (doorway to Bridge E at x = 0, width 5)
-  addWall(-13.25, H / 2, -96, 21.5, H, 0.7, innerWallMat, true);
-  addWall(13.25, H / 2, -96, 21.5, H, 0.7, innerWallMat, true);
-  addWall(0, 6.4, -96, 5.0, 4.0, 0.7, innerWallMat, false);
-  addSign('E: PONTE / PROA', 0, 5.2, -95.5, 0, '#ff4d4f');
+  // Low ceiling pipes, ducts & cool fluorescent tubes along narrow central corridor
+  addDuct(0, 3.25, -2, 0.9, 0.35, 34);
+  addPipe(-1.85, 2.9, -2, 34, 0.09, 'z', rustPipeMat);
+  addPipe(1.85, 2.9, -2, 34, 0.09, 'z', pipeMat);
+  addFluorTube(0, 3.42, 12, 1.8, 'z');
+  addFluorTube(0, 3.42, 2, 1.8, 'z');
+  addFluorTube(0, 3.42, -10, 1.8, 'z');
+  addEmergencyLight(0, 3.35, 7, false, 16);
+  addEmergencyLight(0, 3.35, -6, true, 16);
+  addHazardStrip(0, 0, 15.2, 4.2, 0.9);
 
-  addInteractiveDoor({ id: 'door_engine', x: 24, z: -66, orientation: 'EW', initiallyLocked: true, label: 'PRAÇA DE MÁQUINAS' });
-  addInteractiveDoor({ id: 'door_bridge', x: 0, z: -96, orientation: 'NS', initiallyLocked: true, label: 'PONTE DE COMANDO' });
+  // Exterior South Entry Bulkhead at z = 16 (open doorway x: -2.0..2.0)
+  addWall(-7, 16, 10, H0, 0.5, 0, wallMat, true);
+  addWall(7, 16, 10, H0, 0.5, 0, wallMat, true);
+  addWall(0, 16, 4, 0.65, 0.5, 2.95, wallMat, false);
 
-  // 6 crew cabins flanking central corridor (open doorways so nothing blocks player/AI)
-  for (const side of [-1, 1]) {
-    const cx = side * 16;
-    for (const cz of [-46, -60, -76]) {
-      // Partial cabin partition divider (non-sealing for smooth navigation)
-      addWall(cx, 2.2, cz - 5.5, 11, 4.4, 0.45, innerWallMat, true);
-      // Crew bunk bed + mattress + locker
-      const bunk = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.4, 4.2), bunkMat);
-      bunk.position.set(side * 21.8, 0.8, cz);
-      scene.add(bunk);
-      const matt = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.25, 3.8), mattressMat);
-      matt.position.set(side * 21.8, 1.15, cz);
-      scene.add(matt);
-      const topBunk = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.3, 4.2), bunkMat);
-      topBunk.position.set(side * 21.8, 2.5, cz);
-      scene.add(topBunk);
-      const locker = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3.2, 1.6), crateDarkMat);
-      locker.position.set(side * 22.0, 1.6, cz + 3.8);
-      scene.add(locker);
+  // Outer Level 0 Hull Perimeter Walls
+  addWall(-12, 14, 0.4, H0, 20, 0, rustWallMat, true); // S wall of Infirmary
+  addWall(12, 14, 0.4, H0, 20, 0, rustWallMat, true); // S wall of Galley
+  // Fixed north/south framing for outer rooms
+  addWall(-7.1, 14, 9.8, H0, 0.4, 0, rustWallMat, true);
+  addWall(7.1, 14, 9.8, H0, 0.4, 0, rustWallMat, true);
+  addWall(-12, 1, 0.4, H0, 26, 0, rustWallMat, true);
+  addWall(12, 1, 0.4, H0, 26, 0, rustWallMat, true);
+  addWall(-17, -12, 10, H0, 0.4, 0, rustWallMat, true);
+  addWall(17, -12, 10, H0, 0.4, 0, rustWallMat, true);
+  addWall(-22, -22, 0.4, H0, 20, 0, rustWallMat, true);
+  addWall(22, -22, 0.4, H0, 20, 0, rustWallMat, true);
+  addWall(-12.1, -32, 19.8, H0, 0.4, 0, rustWallMat, true);
+  addWall(12.1, -32, 19.8, H0, 0.4, 0, rustWallMat, true);
+
+  // Room Divider Walls along Z (separating Infirmary / Cabins / Hold / Engine)
+  addWall(-7.1, 4, 9.8, H0, 0.3, 0, rustWallMat, true);
+  addWall(7.1, 4, 9.8, H0, 0.3, 0, rustWallMat, true);
+  addWall(-7.1, -4, 9.8, H0, 0.3, 0, rustWallMat, true);
+  addWall(7.1, -4, 9.8, H0, 0.3, 0, rustWallMat, true);
+  addWall(-7.1, -12, 9.8, H0, 0.3, 0, rustWallMat, true);
+  addWall(7.1, -12, 9.8, H0, 0.3, 0, rustWallMat, true);
+
+  // Central Corridor West Wall (x = -2.2) with doorways for Infirmary(z=9), Cab1(0), Cab3(-8), Cargo(-17)
+  function buildCorridorWall(x, segments) {
+    for (const [z1, z2] of segments) {
+      addWall(x, (z1 + z2) / 2, 0.3, H0, Math.abs(z2 - z1), 0, rustWallMat, true);
     }
   }
-  // Lounge round table (SW) & Mess/Kitchen tables (E) & Laundry washers (NW)
-  const addProp = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); scene.add(m); return m; };
-  addProp(new THREE.CylinderGeometry(2.0, 2.0, 0.14, 14), crateMat, -15, 1.0, -88);
-  addProp(new THREE.BoxGeometry(2.2, 0.14, 7.5), crateMat, 16, 1.0, -88);
-  addProp(new THREE.BoxGeometry(1.8, 1.8, 5.2), cryoTankMat, -21.5, 0.9, -91.5);
-  addDuct(0, 7.6, -66, 2.4, 0.9, 58);
-  addCeilingStrip(0, 7.9, -46, 4.2, 0.3);
-  addCeilingStrip(0, 7.9, -66, 4.2, 0.3);
-  addCeilingStrip(0, 7.9, -86, 4.2, 0.3);
-  addEmergencyLight(0, 7.2, -52, false);
-  addEmergencyLight(0, 7.2, -80, true);
-  addFlickerBeacon(-14, 4.5, -54, 0xff9f1c, 0.6, 4.2);
-  addFlickerBeacon(14, 4.5, -72, 0xff9f1c, 2.1, 3.5);
+  buildCorridorWall(-2.2, [[10.2, 16], [1.2, 7.8], [-6.8, -1.2], [-15.8, -9.2], [-22.5, -18.2]]);
+  buildCorridorWall(2.2, [[10.2, 16], [1.2, 7.8], [-6.8, -1.2], [-15.8, -9.2], [-22.5, -18.2]]);
+  // Solid stair enclosure side walls from z=-22 to -32 (opening north onto Level 1 deck!)
+  addWall(-2.2, -27, 0.3, H0, 10, 0, rustWallMat, true);
+  addWall(2.2, -27, 0.3, H0, 10, 0, rustWallMat, true);
 
-  // Safe in Setor B (-14, -84)
-  const safeMesh = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.1, 1.2), new THREE.MeshStandardMaterial({ color: 0x3b4958, roughness: 0.5, metalness: 0.65 }));
-  safeMesh.position.set(WORLD_OBJECT_SPECS.safe.x, 1.05, WORLD_OBJECT_SPECS.safe.z);
-  scene.add(safeMesh);
+  // Interactive Sliding Doors (slide horizontally along Z!)
+  addInteractiveDoor({ id: 'door_infirmary', x: -2.2, y: 0, z: 9, orientation: 'EW', width: 2.4, height: 2.9, initiallyLocked: false, initiallyOpen: true, label: 'ENFERMARIA' });
+  addInteractiveDoor({ id: 'door_galley', x: 2.2, y: 0, z: 9, orientation: 'EW', width: 2.4, height: 2.9, initiallyLocked: false, initiallyOpen: false, label: 'COZINHA / REFEITÓRIO' });
+  addInteractiveDoor({ id: 'door_cabin_1', x: -2.2, y: 0, z: 0, orientation: 'EW', width: 2.4, height: 2.9, initiallyLocked: false, initiallyOpen: false, label: 'CABINE 01' });
+  addInteractiveDoor({ id: 'door_cabin_2', x: 2.2, y: 0, z: 0, orientation: 'EW', width: 2.4, height: 2.9, initiallyLocked: false, initiallyOpen: false, label: 'CABINE 02 (COFRE)' });
+  addInteractiveDoor({ id: 'door_cabin_3', x: -2.2, y: 0, z: -8, orientation: 'EW', width: 2.4, height: 2.9, initiallyLocked: false, initiallyOpen: true, label: 'CABINE 03' });
+  addInteractiveDoor({ id: 'door_cabin_4', x: 2.2, y: 0, z: -8, orientation: 'EW', width: 2.4, height: 2.9, initiallyLocked: false, initiallyOpen: false, label: 'CABINE 04' });
+  addInteractiveDoor({ id: 'door_cargo', x: -2.2, y: 0, z: -17, orientation: 'EW', width: 2.4, height: 2.9, initiallyLocked: false, initiallyOpen: true, label: 'PORÃO DE CARGA' });
+  addInteractiveDoor({ id: 'door_engine', x: 2.2, y: 0, z: -17, orientation: 'EW', width: 2.4, height: 2.9, initiallyLocked: true, initiallyOpen: false, label: 'PRAÇA DE MÁQUINAS' });
+
+  // Signs above interior doors
+  addSign('ENFERMARIA', -1.98, 3.22, 9, Math.PI / 2, '#f8fafc', 'rgba(42,10,12,0.95)', true);
+  addSign('REFEITÓRIO', 1.98, 3.22, 9, -Math.PI / 2, '#f0b429');
+  addSign('CABINE 01', -1.98, 3.22, 0, Math.PI / 2, '#9fc4e8');
+  addSign('CABINE 02', 1.98, 3.22, 0, -Math.PI / 2, '#9fc4e8');
+  addSign('CABINE 03', -1.98, 3.22, -8, Math.PI / 2, '#9fc4e8');
+  addSign('CABINE 04', 1.98, 3.22, -8, -Math.PI / 2, '#9fc4e8');
+  addSign('D: PORÃO', -1.98, 3.22, -17, Math.PI / 2, '#9fc4e8');
+  addSign('C: MÁQUINAS', 1.98, 3.22, -17, -Math.PI / 2, '#ff6b6b');
+  addSign('▲ CONVÉS', 0, 3.15, -21.2, 0, '#38d964');
+
+  // --- Enfermaria props (stretchers, medicine cabinets, blood stain) ---
+  for (const sz of [6.4, 11.4]) {
+    addProp(new THREE.BoxGeometry(2.0, 0.12, 0.8), steelMat, -8.5, 0.72, sz);
+    addProp(new THREE.BoxGeometry(1.9, 0.1, 0.72), mattressMat, -8.5, 0.82, sz);
+    for (const dx of [-0.8, 0.8]) addProp(new THREE.BoxGeometry(0.08, 0.7, 0.08), railMat, -8.5 + dx, 0.35, sz);
+  }
+  addProp(new THREE.BoxGeometry(1.2, 1.8, 0.5), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.45 }), -10.8, 0.9, 9.0);
+  addProp(new THREE.CircleGeometry(0.95, 10), bloodStainMat, -5.8, 0.02, 7.6, -Math.PI / 2);
+  addFluorTube(-7.2, 3.42, 9.0, 2.2, 'x');
+
+  // --- Cozinha / Refeitório props (central steel table, counters, shelves, hanging pots) ---
+  addProp(new THREE.BoxGeometry(4.2, 0.12, 1.4), steelMat, 7.2, 0.78, 9.0);
+  for (const dx of [-1.8, 1.8]) addProp(new THREE.BoxGeometry(0.12, 0.78, 1.1), railMat, 7.2 + dx, 0.39, 9.0);
+  addProp(new THREE.BoxGeometry(1.1, 0.92, 6.2), steelMat, 11.0, 0.46, 9.0);
+  addProp(new THREE.BoxGeometry(0.55, 0.1, 4.8), steelMat, 11.3, 1.95, 9.0);
+  addProp(new THREE.CylinderGeometry(0.22, 0.18, 0.3, 8), pipeMat, 10.9, 1.08, 7.4);
+  addProp(new THREE.CircleGeometry(0.75, 10), bloodStainMat, 5.4, 0.02, 11.2, -Math.PI / 2);
+  addFluorTube(7.2, 3.42, 9.0, 2.2, 'x');
+
+  // --- 4 Individual Crew Cabins (bunks, lockers, flickering bulbs) ---
+  for (const [side, cz] of [[-1, 0], [1, 0], [-1, -8], [1, -8]]) {
+    const bx = side * 10.2;
+    addProp(new THREE.BoxGeometry(1.2, 0.18, 2.1), bunkMat, bx, 0.52, cz - 1.2);
+    addProp(new THREE.BoxGeometry(1.05, 0.14, 1.95), mattressMat, bx, 0.66, cz - 1.2);
+    addProp(new THREE.BoxGeometry(1.2, 0.16, 2.1), bunkMat, bx, 1.65, cz - 1.2);
+    addProp(new THREE.BoxGeometry(0.7, 1.9, 0.9), steelMat, bx, 0.95, cz + 2.2);
+    addFlickerBeacon(side * 6.4, 3.25, cz, 0xff9f1c, Math.abs(cz) + side, 2.6 + Math.abs(side));
+  }
+
+  // Safe in Cabin 02 (7.8, 0, -2.2)
+  addProp(new THREE.BoxGeometry(1.1, 1.35, 0.8), steelMat, WORLD_OBJECT_SPECS.safe.x, 0.675, WORLD_OBJECT_SPECS.safe.z);
   const safeLedMat = new THREE.MeshBasicMaterial({ color: 0xff9f1c });
-  const safeLed = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.25, 0.08), safeLedMat);
-  safeLed.position.set(WORLD_OBJECT_SPECS.safe.x, 1.55, WORLD_OBJECT_SPECS.safe.z + 0.65);
-  scene.add(safeLed);
-  addBoxCollider(WORLD_OBJECT_SPECS.safe.x, WORLD_OBJECT_SPECS.safe.z, 1.8, 1.2);
+  addProp(new THREE.BoxGeometry(0.24, 0.16, 0.06), safeLedMat, WORLD_OBJECT_SPECS.safe.x, 1.0, WORLD_OBJECT_SPECS.safe.z + 0.42);
+  addBoxCollider(WORLD_OBJECT_SPECS.safe.x, WORLD_OBJECT_SPECS.safe.z, 1.1, 0.8, -0.2, 2.0);
   interactables.safe = { ledMat: safeLedMat, unlocked: false };
 
-  // =========================================================================
-  // SECTOR C — PRAÇA DE MÁQUINAS (x: 24..66, z: -102..-36, 42x66m)
-  // =========================================================================
-  addFloor(45, -69, 42, 66, interiorFloorMat);
-  addWall(45, H, -69, 43, 0.6, 67, roofMat, false);
-  addWall(66, H / 2, -69, 0.8, H, 66, innerWallMat, true);
-  addWall(45, H / 2, -36, 42, H, 0.8, innerWallMat, true);
-  addWall(45, H / 2, -102, 42, H, 0.8, innerWallMat, true);
-  addWall(24, H / 2, -99, 0.8, H, 6, innerWallMat, true);
+  // --- Porão de Carga (Setor D: x -22..-2.2, z -32..-12) ---
+  addContainer(-12.5, 0, -26.5, 3.8, 2.4, 2.4, 0x7a3f2d);
+  addContainer(-19.2, 0, -28.0, 3.2, 2.4, 3.2, 0x253c56);
+  addCrate(-15.5, 0, -14.2, 1.6, 1.2, 1.6, true);
+  addPipe(-12, 3.15, -18, 18, 0.14, 'x', rustPipeMat);
+  addPipe(-12, 3.15, -26, 18, 0.14, 'x', pipeMat);
+  addEmergencyLight(-12, 3.35, -20, true, 18);
 
-  // Main Engine / Generator Block + Twin Compressors + Gearbox
-  const genBody = new THREE.Mesh(new THREE.BoxGeometry(6.2, 4.4, 11.0), new THREE.MeshStandardMaterial({ color: 0x3b4d41, roughness: 0.6, metalness: 0.5 }));
-  genBody.position.set(WORLD_OBJECT_SPECS.generator.x, 2.2, WORLD_OBJECT_SPECS.generator.z);
-  scene.add(genBody);
+  // --- Praça de Máquinas (Setor C: x 2.2..22, z -32..-12) ---
+  addProp(new THREE.BoxGeometry(3.2, 2.3, 5.4), new THREE.MeshStandardMaterial({ color: 0x384d40, roughness: 0.56, metalness: 0.55 }), WORLD_OBJECT_SPECS.generator.x, 1.15, WORLD_OBJECT_SPECS.generator.z);
   const genBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
-  const genBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), genBeaconMat);
-  genBeacon.position.set(WORLD_OBJECT_SPECS.generator.x, 4.9, WORLD_OBJECT_SPECS.generator.z);
-  scene.add(genBeacon);
-  addBoxCollider(WORLD_OBJECT_SPECS.generator.x, WORLD_OBJECT_SPECS.generator.z, 6.2, 11.0);
+  addProp(new THREE.BoxGeometry(0.45, 0.45, 0.45), genBeaconMat, WORLD_OBJECT_SPECS.generator.x, 2.6, WORLD_OBJECT_SPECS.generator.z);
+  addBoxCollider(WORLD_OBJECT_SPECS.generator.x, WORLD_OBJECT_SPECS.generator.z, 3.2, 5.4, -0.2, 3.2);
   interactables.generator = { beaconMat: genBeaconMat };
 
-  // Twin overhead compressor drums & thick pipes
-  for (const cz of [-52, -82]) {
-    addPipe(48, 5.2, cz, 12, 1.4, 'x', cryoRingMat);
-  }
-  addPipe(48, 6.8, -68, 60, 0.6, 'z', rustPipeMat);
-  addEmergencyLight(42, 7.2, -52, true);
-  addEmergencyLight(46, 7.2, -86, true);
-  addHazardStrip(48, -60, 8.2, 1.2);
-  addHazardStrip(48, -76, 8.2, 1.2);
-
-  // Fuse Panel
-  const fusePanelMesh = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.6, 0.9), new THREE.MeshStandardMaterial({ color: 0x2f3b4a, roughness: 0.55, metalness: 0.6 }));
-  fusePanelMesh.position.set(WORLD_OBJECT_SPECS.fusePanel.x, 1.4, WORLD_OBJECT_SPECS.fusePanel.z);
-  scene.add(fusePanelMesh);
+  addProp(new THREE.BoxGeometry(1.5, 1.8, 0.6), steelMat, WORLD_OBJECT_SPECS.fusePanel.x, 1.0, WORLD_OBJECT_SPECS.fusePanel.z);
   const fuseLedMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
-  const fuseLed = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.24, 0.1), fuseLedMat);
-  fuseLed.position.set(WORLD_OBJECT_SPECS.fusePanel.x, 2.5, WORLD_OBJECT_SPECS.fusePanel.z + 0.5);
-  scene.add(fuseLed);
-  addBoxCollider(WORLD_OBJECT_SPECS.fusePanel.x, WORLD_OBJECT_SPECS.fusePanel.z, 2.6, 0.9);
+  addProp(new THREE.BoxGeometry(1.0, 0.14, 0.08), fuseLedMat, WORLD_OBJECT_SPECS.fusePanel.x, 1.85, WORLD_OBJECT_SPECS.fusePanel.z + 0.34);
+  addBoxCollider(WORLD_OBJECT_SPECS.fusePanel.x, WORLD_OBJECT_SPECS.fusePanel.z, 1.5, 0.6, -0.2, 2.4);
   interactables.fusePanel = { ledMat: fuseLedMat };
 
-  // =========================================================================
-  // SECTOR D — PORÃO DE CARGA (x: -66..-24, z: -104..-36, 42x68m)
-  // =========================================================================
-  addFloor(-45, -70, 42, 68, interiorFloorMat);
-  addWall(-45, H, -70, 43, 0.6, 69, roofMat, false);
-  addWall(-66, H / 2, -70, 0.8, H, 68, innerWallMat, true);
-  addWall(-45, H / 2, -36, 42, H, 0.8, innerWallMat, true);
-  addWall(-45, H / 2, -104, 42, H, 0.8, innerWallMat, true);
-  addWall(-24, H / 2, -100, 0.8, H, 8, innerWallMat, true);
+  addPipe(15.5, 2.8, -16, 10, 0.24, 'x', rustPipeMat);
+  addPipe(15.5, 2.8, -28, 10, 0.24, 'x', cryoRingMat);
+  addProp(new THREE.TorusGeometry(0.32, 0.05, 6, 12), hazardMat, 13.7, 1.5, -22, 0, Math.PI / 2);
+  addEmergencyLight(10, 3.35, -18, true, 18);
+  addEmergencyLight(15, 3.35, -28, true, 18);
 
-  addContainer(-46, -50, 5.5, 4.2, 9.0, 0x7a3f2d, true);
-  addContainer(-34, -70, 5.5, 4.2, 10.0, 0x253c56, true);
-  addContainer(-50, -82, 9.0, 4.2, 5.2, 0x4c5661, false);
-  addPipe(-45, 7.0, -56, 40, 0.45, 'x', pipeMat);
-  addPipe(-45, 7.0, -84, 40, 0.45, 'x', rustPipeMat);
-  addEmergencyLight(-42, 7.2, -52, true);
-  addEmergencyLight(-50, 7.2, -88, true);
+  // Staircases 0 -> 1
+  addStaircase({ x: 0, width: 3.8, zStart: -22, yStart: 0, zEnd: -32, yEnd: 4.2 }); // North interior hatch stair
+  addStaircase({ x: 9.8, width: 3.2, zStart: 24, yStart: 0, zEnd: 15, yEnd: 4.2 }); // Stern exterior stair
 
   // =========================================================================
-  // SECTOR E — PONTE DE COMANDO & PROA / ARENA FINAL DO BOSS (x: -36..36, z: -164..-96)
+  // NÍVEL 1 — CONVÉS SUPERIOR EXTERNO (Y = 4.2)
   // =========================================================================
-  // Bridge (x: -24..24, z: -120..-96)
-  addFloor(0, -108, 48, 24, interiorFloorMat);
-  addWall(0, H, -108, 49, 0.6, 25, roofMat, false);
-  addWall(-24, H / 2, -108, 0.8, H, 24, innerWallMat, true);
-  addWall(24, H / 2, -108, 0.8, H, 24, innerWallMat, true);
-  addWall(-14, H / 2, -120, 20, H, 0.8, innerWallMat, true);
-  addWall(14, H / 2, -120, 20, H, 0.8, innerWallMat, true);
-  addWall(0, 6.4, -120, 8, 4.0, 0.8, innerWallMat, false);
-  addSign('PROA — HELIPORTO', 0, 5.2, -119.4, 0, '#f0b429');
+  const Y1 = 4.2;
+  // Split slabs around North Stair Hatch (x: -2.1..2.1, z: -32..-21)
+  addFloor(0, -2.5, 40, 37, Y1, deckMat); // z: -21..16
+  addFloor(-11.05, -26.5, 17.9, 11, Y1, deckMat); // W of hatch z: -32..-21
+  addFloor(11.05, -26.5, 17.9, 11, Y1, deckMat); // E of hatch z: -32..-21
+  addFloor(0, -48, 40, 32, Y1, deckMat); // Bow Arena & front deck z: -64..-32
 
-  const radioConsole = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.9, 1.8), new THREE.MeshStandardMaterial({ color: 0x2b3948, roughness: 0.45, metalness: 0.65 }));
-  radioConsole.position.set(WORLD_OBJECT_SPECS.radio.x, 0.95, WORLD_OBJECT_SPECS.radio.z);
-  scene.add(radioConsole);
-  const radioLedMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
-  const radioLed = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.35, 0.1), radioLedMat);
-  radioLed.position.set(WORLD_OBJECT_SPECS.radio.x, 2.2, WORLD_OBJECT_SPECS.radio.z + 0.55);
-  scene.add(radioLed);
-  addBoxCollider(WORLD_OBJECT_SPECS.radio.x, WORLD_OBJECT_SPECS.radio.z, 5.6, 1.8);
-  interactables.radio = { ledMat: radioLedMat };
-  addProp(new THREE.BoxGeometry(1.8, 0.8, 0.1), screenCyanMat, -1.8, 2.1, WORLD_OBJECT_SPECS.radio.z - 0.3);
-  addProp(new THREE.BoxGeometry(1.8, 0.8, 0.1), screenGreenMat, 1.8, 2.1, WORLD_OBJECT_SPECS.radio.z - 0.3);
-  addEmergencyLight(0, 7.2, -108, true);
+  // Wire-mesh perimeter guardrails + hatch guardrails
+  buildWireRailing(-20, -64, -20, 16, Y1, true);
+  buildWireRailing(20, -64, 20, 16, Y1, true);
+  buildWireRailing(-20, 16, 8.2, 16, Y1, true);
+  buildWireRailing(11.4, 16, 20, 16, Y1, true);
+  buildWireRailing(-20, -64, 20, -64, Y1, true);
+  buildWireRailing(-2.1, -32, -2.1, -21, Y1, true);
+  buildWireRailing(2.1, -32, 2.1, -21, Y1, true);
+  buildWireRailing(-2.1, -21, 2.1, -21, Y1, true);
 
-  // Huge Open Bow Boss Arena / Helipad (x: -36..36, z: -164..-120, 72x44m)
-  addFloor(0, -142, 72, 44, deckMat);
-  buildRailSegment(-36, -164, 36, -164);
-  buildRailSegment(-36, -120, -36, -164);
-  buildRailSegment(36, -120, 36, -164);
-  addBoxCollider(-36.3, -142, 0.6, 44);
-  addBoxCollider(36.3, -142, 0.6, 44);
-  addBoxCollider(0, -164.3, 72, 0.6);
-  const heliPadRing = new THREE.Mesh(new THREE.RingGeometry(9.2, 10.2, 32), new THREE.MeshBasicMaterial({ color: 0xf0b429, side: THREE.DoubleSide, transparent: true, opacity: 0.78 }));
-  heliPadRing.rotation.x = -Math.PI / 2;
-  heliPadRing.position.set(0, 0.04, -142);
-  scene.add(heliPadRing);
-  for (const [fx, fz] of [[-32, -160], [32, -160], [-32, -124], [32, -124]]) {
-    addFlickerBeacon(fx, 3.8, fz, 0xff4d4f, Math.abs(fx + fz) * 0.1, 4.6);
+  // 3 Spherical Cryogenic Tanks + elevated pipes
+  for (const [tx, tz] of [[-13.5, -16], [-13.5, -30], [13.5, -24]]) {
+    addProp(new THREE.SphereGeometry(4.2, 18, 14), cryoTankMat, tx, Y1 + 4.4, tz);
+    addProp(new THREE.TorusGeometry(4.28, 0.22, 8, 24), cryoRingMat, tx, Y1 + 4.4, tz, Math.PI / 2);
+    addProp(new THREE.SphereGeometry(0.28, 8, 8), cryoGlowMat, tx, Y1 + 8.7, tz);
+    addBoxCollider(tx, tz, 5.4, 5.4, Y1 - 0.2, Y1 + 8.5);
+  }
+  addPipe(-13.5, Y1 + 7.2, -23, 14, 0.34, 'z', cryoRingMat);
+  addPipe(0, Y1 + 7.4, -24, 27, 0.34, 'x', cryoRingMat);
+
+  // Smokestack w/ rising animated dark-red smoke puffs
+  addProp(new THREE.CylinderGeometry(1.7, 2.3, 9.2, 12), rustPipeMat, 13.5, Y1 + 4.6, -8);
+  addProp(new THREE.CylinderGeometry(1.85, 1.98, 1.0, 12), hazardMat, 13.5, Y1 + 7.6, -8);
+  addProp(new THREE.SphereGeometry(0.32, 8, 8), redGlowMat, 13.5, Y1 + 9.4, -8);
+  addBoxCollider(13.5, -8, 3.8, 3.8, Y1 - 0.2, Y1 + 9.5);
+  const smokeMat = new THREE.MeshBasicMaterial({ color: 0x3b1b1d, transparent: true, opacity: 0.42, depthWrite: false });
+  for (let i = 0; i < 5; i++) {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(1.25 + i * 0.25, 8, 8), smokeMat);
+    puff.position.set(13.5, Y1 + 9.8 + i * 1.4, -8);
+    scene.add(puff);
+    smokePuffs.push({ mesh: puff, phase: i * 0.2 });
   }
 
-  // Lightweight Rescue Helicopter approaching the bow arena
+  // Deck containers & warm bulkhead beacons
+  addContainer(-15, Y1, 10, 4.0, 2.4, 6.0, 0x7a3f2d);
+  addContainer(-15, Y1, -2, 4.0, 2.4, 6.0, 0x253c56);
+  addFlickerBeacon(4.5, Y1 + 2.8, 6, 0xffb347, 0.5, 2.0);
+  addFlickerBeacon(-4.5, Y1 + 2.8, -32, 0xffb347, 1.8, 2.2);
+
+  // Bow Boss Arena / Helipad (x: -20..20, z: -64..-38, Y = 4.2)
+  addProp(
+    new THREE.RingGeometry(5.6, 6.2, 28),
+    new THREE.MeshBasicMaterial({ color: 0xf0b429, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }),
+    0, Y1 + 0.04, -50, -Math.PI / 2
+  );
+  for (const [fx, fz] of [[-17, -60], [17, -60], [-17, -40], [17, -40]]) {
+    addFlickerBeacon(fx, Y1 + 1.8, fz, 0xff3b30, Math.abs(fx + fz) * 0.1, 4.2);
+  }
+  addCrate(-14, Y1, -48, 2.0, 1.4, 2.0, true);
+  addCrate(14, Y1, -48, 2.0, 1.4, 2.0, true);
+
+  // Extraction marker beacon on Bow Helipad (activates after radio call)
+  const raftBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+  const raftBeacon = addProp(new THREE.SphereGeometry(0.32, 10, 10), raftBeaconMat, WORLD_OBJECT_SPECS.raft.x, Y1 + 1.2, WORLD_OBJECT_SPECS.raft.z);
+  const raftLight = new THREE.PointLight(0xff2a2a, 14, 20, 1.4);
+  raftLight.position.set(WORLD_OBJECT_SPECS.raft.x, Y1 + 1.8, WORLD_OBJECT_SPECS.raft.z);
+  scene.add(raftLight);
+  interactables.raft = { group: raftBeacon, beaconMat: raftBeaconMat, light: raftLight };
+
+  // Staircase 1 -> 2 (Deck up to Captain's Bridge)
+  addStaircase({ x: 0, width: 3.4, zStart: 6, yStart: Y1, zEnd: -4, yEnd: 8.4 });
+  addSign('▲ PASSADIÇO', 0, Y1 + 2.8, 5.2, 0, '#38bdf8');
+
+  // =========================================================================
+  // NÍVEL 2 — PASSADIÇO / SALA DO CAPITÃO (Y = 8.4, teto Y = 12.0)
+  // =========================================================================
+  const Y2 = 8.4;
+  const H2 = 3.6;
+  addFloor(0, -11, 20, 14, Y2, interiorFloorMat);
+  addWall(0, -11, 20.6, 0.4, 14.6, Y2 + H2, ceilingMat, false);
+
+  // South entry wall with locked Bridge door (door_bridge)
+  addWall(-5.8, -4, 8.4, H2, 0.4, Y2, wallMat, true);
+  addWall(5.8, -4, 8.4, H2, 0.4, Y2, wallMat, true);
+  addWall(0, -4, 3.2, 0.7, 0.4, Y2 + 2.9, wallMat, false);
+  addInteractiveDoor({ id: 'door_bridge', x: 0, y: Y2, z: -4, orientation: 'NS', width: 3.2, height: 2.9, initiallyLocked: true, initiallyOpen: false, label: 'SALA DO CAPITÃO' });
+
+  // Lower solid knee walls + panoramic tinted glass windows looking over tanks & bow arena
+  addWall(-10, -11, 0.4, 1.15, 14, Y2, wallMat, true);
+  addWall(10, -11, 0.4, 1.15, 14, Y2, wallMat, true);
+  addWall(0, -18, 20, 1.15, 0.4, Y2, wallMat, true);
+  addWall(-10, -11, 0.14, 2.45, 14, Y2 + 1.15, glassMat, true);
+  addWall(10, -11, 0.14, 2.45, 14, Y2 + 1.15, glassMat, true);
+  addWall(0, -18, 20, 2.45, 0.14, Y2 + 1.15, glassMat, true);
+
+  // Command Console, Ship's Helm, Chart Table & Distress Radio
+  addProp(new THREE.BoxGeometry(4.4, 1.25, 1.3), steelMat, WORLD_OBJECT_SPECS.radio.x, Y2 + 0.625, WORLD_OBJECT_SPECS.radio.z);
+  const radioLedMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+  addProp(new THREE.BoxGeometry(1.2, 0.22, 0.08), radioLedMat, WORLD_OBJECT_SPECS.radio.x, Y2 + 1.48, WORLD_OBJECT_SPECS.radio.z + 0.45);
+  addProp(new THREE.BoxGeometry(1.1, 0.55, 0.08), screenCyanMat, -1.2, Y2 + 1.55, WORLD_OBJECT_SPECS.radio.z - 0.2);
+  addProp(new THREE.BoxGeometry(1.1, 0.55, 0.08), screenGreenMat, 1.2, Y2 + 1.55, WORLD_OBJECT_SPECS.radio.z - 0.2);
+  addBoxCollider(WORLD_OBJECT_SPECS.radio.x, WORLD_OBJECT_SPECS.radio.z, 4.4, 1.3, Y2 - 0.2, Y2 + 2.0);
+  interactables.radio = { ledMat: radioLedMat };
+
+  // Ship's Helm (wheel + spokes)
+  addProp(new THREE.TorusGeometry(0.55, 0.05, 8, 16), crateMat, 0, Y2 + 1.25, -14.2);
+  addProp(new THREE.BoxGeometry(1.1, 0.06, 0.06), crateMat, 0, Y2 + 1.25, -14.2);
+  addProp(new THREE.BoxGeometry(0.06, 1.1, 0.06), crateMat, 0, Y2 + 1.25, -14.2);
+  // Navigation chart table
+  addProp(new THREE.BoxGeometry(2.6, 0.9, 1.5), crateMat, -5.8, Y2 + 0.45, -11.5);
+  addBoxCollider(-5.8, -11.5, 2.6, 1.5, Y2 - 0.2, Y2 + 1.5);
+  addFluorTube(0, Y2 + 3.4, -10.5, 2.4, 'x');
+  addEmergencyLight(0, Y2 + 3.3, -15, true, 16);
+
+  // Rescue Helicopter (approaches bow helipad during Boss battle)
   const heliGroup = new THREE.Group();
   heliGroup.visible = false;
-  heliGroup.position.set(0, 22, -240);
-  heliGroup.add(new THREE.Mesh(new THREE.BoxGeometry(5.2, 3.4, 11.5), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.42, metalness: 0.35 })));
-  const heliTail = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.3, 8.8), crateDarkMat);
-  heliTail.position.set(0, 0.6, -9.2);
-  heliGroup.add(heliTail);
+  heliGroup.position.set(0, 24, -130);
+  heliGroup.add(new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.2, 7.6), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.42, metalness: 0.35 })));
+  addPropTo(heliGroup, new THREE.BoxGeometry(0.85, 0.85, 5.6), steelMat, 0, 0.4, -6.0);
   const heliRotor = new THREE.Group();
-  heliRotor.position.set(0, 2.2, 0.4);
-  heliRotor.add(new THREE.Mesh(new THREE.BoxGeometry(18, 0.14, 0.75), crateDarkMat));
-  heliRotor.add(new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.14, 18), crateDarkMat));
+  heliRotor.position.set(0, 1.45, 0.3);
+  heliRotor.add(new THREE.Mesh(new THREE.BoxGeometry(12, 0.1, 0.5), steelMat));
+  heliRotor.add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 12), steelMat));
   heliGroup.add(heliRotor);
-  const heliBeam = new THREE.Mesh(new THREE.ConeGeometry(10, 24, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.15, side: THREE.DoubleSide, depthWrite: false }));
-  heliBeam.position.set(0, -12, 0);
+  const heliBeam = new THREE.Mesh(new THREE.ConeGeometry(6.5, 16, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+  heliBeam.position.set(0, -8.2, 0);
   heliGroup.add(heliBeam);
   const heliStrobeMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
-  const heliStrobe = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 8), heliStrobeMat);
-  heliStrobe.position.set(0, 2.5, -12.8);
+  const heliStrobe = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), heliStrobeMat);
+  heliStrobe.position.set(0, 1.65, -8.4);
   heliGroup.add(heliStrobe);
   scene.add(heliGroup);
+
+  function addPropTo(parent, geo, mat, x, y, z) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    parent.add(m);
+  }
 
   function updateHelicopter(dt, active, progress, timeSec) {
     heliGroup.visible = active;
     if (!active) return;
     const p = Math.max(0, Math.min(1, progress));
     heliGroup.position.set(
-      Math.sin(timeSec * 0.55) * (2.6 - p * 1.4),
-      26 - p * 10 + Math.sin(timeSec * 2.1) * 0.5,
-      THREE.MathUtils.lerp(-240, -142, p)
+      Math.sin(timeSec * 0.6) * (1.8 - p * 1.0),
+      24 - p * 9.5 + Math.sin(timeSec * 2.1) * 0.35,
+      THREE.MathUtils.lerp(-130, -50, p)
     );
     heliRotor.rotation.y += dt * 22;
     heliStrobeMat.color.setHex(Math.floor(timeSec * 4) % 2 === 0 ? 0xff2a2a : 0xf8fafc);
   }
 
-  // Rain Particles (covering expanded deck)
-  const MAX_RAIN = 900;
-  let activeRainCount = 600;
+  // Slanted storm rain particles
+  const MAX_RAIN = 800;
+  let activeRainCount = 560;
   const rainPositions = new Float32Array(MAX_RAIN * 6);
   const rainDrops = [];
   for (let i = 0; i < MAX_RAIN; i++) {
-    rainDrops.push({ x: (Math.random() - 0.5) * 120, y: Math.random() * 28, z: -164 + Math.random() * 224, speed: 18 + Math.random() * 8 });
+    rainDrops.push({ x: (Math.random() - 0.5) * 48, y: Math.random() * 24, z: -64 + Math.random() * 100, speed: 18 + Math.random() * 7 });
   }
   const rainGeo = new THREE.BufferGeometry();
   rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
-  const rainLines = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0x9bb8d6, transparent: true, opacity: 0.34 }));
+  const rainLines = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xa4c2e0, transparent: true, opacity: 0.38 }));
   rainLines.frustumCulled = false;
   scene.add(rainLines);
 
@@ -683,7 +912,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   let generatorActive = false;
 
   function setGraphicsQuality(level) {
-    activeRainCount = level === 'low' ? 280 : level === 'high' ? 900 : 600;
+    activeRainCount = level === 'low' ? 240 : level === 'high' ? 800 : 560;
     moonLight.castShadow = level !== 'low';
     rainGeo.setDrawRange(0, activeRainCount * 2);
   }
@@ -694,39 +923,29 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     interactables.generator.beaconMat.color.setHex(active ? 0x38d964 : 0xff2a2a);
     interactables.fusePanel.ledMat.color.setHex(active ? 0x38d964 : 0xff2a2a);
     for (let i = 0; i < emergencyLights.length; i++) {
-      emergencyLights[i].color.setHex(active ? 0x45e070 : 0xff3b30);
-      emergencyLights[i].intensity = active ? 28 : 20;
-      emergencyBulbs[i].color.setHex(active ? 0x86f09e : 0xff2a2a);
+      emergencyLights[i].color.setHex(active ? 0x62e894 : 0xff453a);
+      emergencyLights[i].intensity = active ? 16 : 12;
+      emergencyBulbs[i].color.setHex(active ? 0x8ef0b2 : 0xff453a);
     }
   }
 
   function setExtractionBeacon(ready) {
     interactables.raft.beaconMat.color.setHex(ready ? 0x38d964 : 0xff2a2a);
     interactables.raft.light.color.setHex(ready ? 0x38d964 : 0xff2a2a);
-    interactables.raft.light.intensity = ready ? 34 : 16;
+    interactables.raft.light.intensity = ready ? 26 : 14;
     interactables.radio.ledMat.color.setHex(ready ? 0x38d964 : 0xff2a2a);
-  }
-
-  function unlockDoor(doorId) {
-    const d = doors[doorId];
-    if (!d) return;
-    d.locked = false;
-    d.open = true;
-    d.targetY = 4.0;
-    d.collider.enabled = false;
-    d.panelMat.color.setHex(0x2c4b3c);
-    d.statusMat.color.setHex(0x38d964);
   }
 
   function resetDoorsAndVisuals() {
     for (const d of Object.values(doors)) {
-      d.locked = true;
-      d.open = false;
-      d.targetY = 0;
-      d.panel.position.y = 2.1;
-      d.collider.enabled = true;
-      d.panelMat.color.setHex(0x9b4646);
-      d.statusMat.color.setHex(0xff2a2a);
+      d.locked = d.initiallyLocked;
+      d.open = d.initiallyOpen;
+      d.targetSlide = d.initiallyOpen ? d.width - 0.22 : 0;
+      if (d.isEW) d.panel.position.z = d.targetSlide;
+      else d.panel.position.x = d.targetSlide;
+      d.collider.enabled = !d.initiallyOpen;
+      d.panelMat.color.setHex(d.initiallyLocked ? 0x8f3a3a : 0x456072);
+      d.statusMat.color.setHex(d.initiallyLocked ? 0xff2a2a : d.initiallyOpen ? 0x38d964 : 0xf0b429);
     }
     interactables.safe.unlocked = false;
     interactables.safe.ledMat.color.setHex(0xff9f1c);
@@ -736,21 +955,30 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   }
 
   function update(dt, timeSec, isIndoors, graphicsQuality, onThunder) {
+    // Slide doors horizontally along wall axis
     for (const d of Object.values(doors)) {
-      d.panel.position.y = THREE.MathUtils.lerp(d.panel.position.y, 2.1 + d.targetY, Math.min(1, dt * 6));
+      if (d.isEW) d.panel.position.z = THREE.MathUtils.lerp(d.panel.position.z, d.targetSlide, Math.min(1, dt * 7));
+      else d.panel.position.x = THREE.MathUtils.lerp(d.panel.position.x, d.targetSlide, Math.min(1, dt * 7));
     }
-    // Lighter fog scaled for 132x224m ship so massive spaces stay readable
-    const baseOut = graphicsQuality === 'low' ? 0.0085 : graphicsQuality === 'high' ? 0.0115 : 0.01;
-    const targetFog = isIndoors ? (generatorActive ? 0.0055 : 0.008) : baseOut;
+
+    const baseOut = graphicsQuality === 'low' ? 0.015 : graphicsQuality === 'high' ? 0.02 : 0.018;
+    const targetFog = isIndoors ? (generatorActive ? 0.009 : 0.013) : baseOut;
     scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, targetFog, Math.min(1, dt * 4));
     hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, isIndoors ? (generatorActive ? BASE_HEMI_IN_ON : BASE_HEMI_IN_OFF) : BASE_HEMI_OUT, Math.min(1, dt * 4));
-    deckLight.intensity = THREE.MathUtils.lerp(deckLight.intensity, isIndoors ? 5 : 28, Math.min(1, dt * 4));
+    deckLight.intensity = THREE.MathUtils.lerp(deckLight.intensity, isIndoors ? 6 : 22, Math.min(1, dt * 4));
 
+    // Flickering beacons & industrial smoke
     for (let i = 0; i < flickerBeacons.length; i++) {
       const b = flickerBeacons[i];
       const wave = 0.5 + 0.5 * Math.sin(timeSec * b.rate + b.phase);
       const jitter = Math.sin(timeSec * 19.3 + b.phase * 3.7) > 0.88 ? 0.25 : 1.0;
       b.mat.color.lerpColors(b.dim, b.base, wave * jitter);
+    }
+    for (let i = 0; i < smokePuffs.length; i++) {
+      const s = smokePuffs[i];
+      const t = (timeSec * 0.28 + s.phase) % 1;
+      s.mesh.position.set(13.5 - t * 3.2, Y1 + 9.4 + t * 8.5, -8 + t * 2.4);
+      s.mesh.scale.setScalar(0.8 + t * 1.6);
     }
 
     rainLines.visible = !isIndoors;
@@ -758,25 +986,25 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
       for (let i = 0; i < activeRainCount; i++) {
         const drop = rainDrops[i];
         drop.y -= drop.speed * dt;
-        drop.x -= 4.2 * dt;
+        drop.x -= 4.8 * dt;
         if (drop.y < 0) {
-          drop.y = 26 + Math.random() * 6;
-          drop.x = (Math.random() - 0.5) * 120;
-          drop.z = -164 + Math.random() * 224;
+          drop.y = 22 + Math.random() * 5;
+          drop.x = (Math.random() - 0.5) * 48;
+          drop.z = -64 + Math.random() * 100;
         }
         const idx = i * 6;
         rainPositions[idx] = drop.x;
         rainPositions[idx + 1] = drop.y;
         rainPositions[idx + 2] = drop.z;
-        rainPositions[idx + 3] = drop.x - 0.35;
-        rainPositions[idx + 4] = drop.y - 1.4;
+        rainPositions[idx + 3] = drop.x - 0.42;
+        rainPositions[idx + 4] = drop.y - 1.2;
         rainPositions[idx + 5] = drop.z + 0.16;
       }
       rainGeo.attributes.position.needsUpdate = true;
     }
 
     for (let i = 0; i < oceanPosAttr.count; i++) {
-      oceanPosAttr.setZ(i, Math.sin(oceanBaseX[i] * 0.04 + timeSec * 1.2) * 0.9 + Math.cos(oceanBaseY[i] * 0.035 + timeSec * 0.95) * 0.75);
+      oceanPosAttr.setZ(i, Math.sin(oceanBaseX[i] * 0.06 + timeSec * 1.3) * 0.65 + Math.cos(oceanBaseY[i] * 0.055 + timeSec * 1.0) * 0.55);
     }
     oceanPosAttr.needsUpdate = true;
 
@@ -799,29 +1027,6 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
       scene.background.copy(isIndoors ? INDOOR_BG_COLOR : STORM_BG_COLOR);
     }
   }
-
-  function makeProjection(w, h, pad) {
-    const minX = -68;
-    const maxX = 68;
-    const minZ = -166;
-    const maxZ = 64;
-    const spanX = maxX - minX;
-    const spanZ = maxZ - minZ;
-    return {
-      toX: (wx) => pad + ((wx - minX) / spanX) * (w - pad * 2),
-      toY: (wz) => pad + ((wz - minZ) / spanZ) * (h - pad * 2),
-      scX: (w - pad * 2) / spanX,
-      scZ: (h - pad * 2) / spanZ,
-    };
-  }
-
-  const SECTOR_RECTS = [
-    { id: 'A', name: 'A: BOTE/TANQUES', x: -66, z: -36, w: 132, d: 96 },
-    { id: 'B', name: 'B: ALOJAM.', x: -24, z: -96, w: 48, d: 60 },
-    { id: 'C', name: 'C: MÁQUINAS', x: 24, z: -102, w: 42, d: 66 },
-    { id: 'D', name: 'D: PORÃO', x: -66, z: -104, w: 42, d: 68 },
-    { id: 'E', name: 'E: PONTE/PROA', x: -36, z: -164, w: 72, d: 68 },
-  ];
 
   function drawRadar(canvas, playerPos, yaw, timeSec, nearInteractDist = Infinity) {
     if (!canvas) return;
@@ -850,7 +1055,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     ctx.moveTo(cx, cy - r);
     ctx.lineTo(cx, cy + r);
     ctx.stroke();
-    if (Number.isFinite(nearInteractDist) && nearInteractDist <= 10.0) {
+    if (Number.isFinite(nearInteractDist) && nearInteractDist <= 6.5) {
       const pulse = 0.5 + 0.5 * Math.sin(timeSec * 5);
       ctx.strokeStyle = `rgba(124, 196, 250, ${0.22 + (1 - pulse) * 0.45})`;
       ctx.lineWidth = 1.6;
@@ -882,104 +1087,189 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
 
   function drawMinimap() {}
 
-  function drawFullMap(canvas, playerPos, yaw, pickups, currentSector, extractionReady, timeSec, visitedSectors, sectorStatus, objectiveTarget = null) {
+  // Architectural blueprints per floor (real rooms, corridors, stairs)
+  const FLOOR_BLUEPRINTS = {
+    0: [
+      { sector: 'A', name: 'BOTE / DOCA', x: -8, z: 16, w: 20, d: 18 },
+      { sector: 'B', name: 'CORREDOR', x: -2.2, z: -22, w: 4.4, d: 38 },
+      { sector: 'B', name: 'ENFERMARIA', x: -12, z: 4, w: 9.8, d: 10 },
+      { sector: 'B', name: 'REFEITÓRIO', x: 2.2, z: 4, w: 9.8, d: 10 },
+      { sector: 'B', name: 'CAB 01', x: -12, z: -4, w: 9.8, d: 8 },
+      { sector: 'B', name: 'CAB 02', x: 2.2, z: -4, w: 9.8, d: 8 },
+      { sector: 'B', name: 'CAB 03', x: -12, z: -12, w: 9.8, d: 8 },
+      { sector: 'B', name: 'CAB 04', x: 2.2, z: -12, w: 9.8, d: 8 },
+      { sector: 'D', name: 'PORÃO DE CARGA', x: -22, z: -32, w: 19.8, d: 20 },
+      { sector: 'C', name: 'MÁQUINAS', x: 2.2, z: -32, w: 19.8, d: 20 },
+    ],
+    1: [
+      { sector: 'A', name: 'CONVÉS SUPERIOR', x: -20, z: -38, w: 40, d: 54 },
+      { sector: 'E', name: 'PROA / HELIPORTO', x: -20, z: -64, w: 40, d: 26 },
+    ],
+    2: [
+      { sector: 'E', name: 'SALA DO CAPITÃO', x: -10, z: -18, w: 20, d: 14 },
+    ],
+  };
+
+  function drawFullMap(canvas, playerPos, yaw, pickups, currentSector, extractionReady, timeSec, visitedSectors, sectorStatus, objectiveTarget = null, viewFloor = null) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const w = canvas.width;
     const h = canvas.height;
+    const activeFloor = viewFloor === null || viewFloor === undefined ? getFloorLevel(playerPos.y) : viewFloor;
+    const playerFloor = getFloorLevel(playerPos.y);
+
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = '#060b12';
     ctx.fillRect(0, 0, w, h);
-    const { toX, toY, scX, scZ } = makeProjection(w, h, 16);
+
+    const pad = 18;
+    const minX = -24;
+    const maxX = 24;
+    const minZ = activeFloor === 2 ? -24 : activeFloor === 1 ? -66 : -34;
+    const maxZ = activeFloor === 2 ? 10 : activeFloor === 1 ? 26 : 36;
+    const spanX = maxX - minX;
+    const spanZ = maxZ - minZ;
+    const toX = (wx) => pad + ((wx - minX) / spanX) * (w - pad * 2);
+    const toY = (wz) => pad + ((wz - minZ) / spanZ) * (h - pad * 2);
+    const scX = (w - pad * 2) / spanX;
+    const scZ = (h - pad * 2) / spanZ;
     const isVisited = (id) => Boolean(visitedSectors && visitedSectors.has(id));
 
-    for (const s of SECTOR_RECTS) {
-      const visited = isVisited(s.id);
-      const st = sectorStatus?.[s.id]?.state || (visited ? 'pending' : 'unexplored');
-      const sx = toX(s.x);
-      const sy = toY(s.z);
-      const sw = s.w * scX;
-      const sh = s.d * scZ;
+    // Floor label
+    const floorNames = ['NÍVEL 0 — INTERIOR', 'NÍVEL 1 — CONVÉS EXTERNO', 'NÍVEL 2 — SALA DO CAPITÃO'];
+    ctx.fillStyle = 'rgba(180,210,240,0.7)';
+    ctx.font = 'bold 10px Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(floorNames[activeFloor] || '', 10, 6);
+
+    // Draw real rooms for the selected floor
+    for (const r of (FLOOR_BLUEPRINTS[activeFloor] || [])) {
+      const visited = isVisited(r.sector);
+      const st = sectorStatus?.[r.sector]?.state || (visited ? 'pending' : 'unexplored');
+      const sx = toX(r.x);
+      const sy = toY(r.z);
+      const sw = r.w * scX;
+      const sh = r.d * scZ;
+
       if (!visited) {
         ctx.fillStyle = '#111822';
-        ctx.fillRect(sx, sy, sw, sh);
         ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(sx, sy, sw, sh);
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
-        ctx.font = 'bold 20px Consolas, monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('?', sx + sw / 2, sy + sh / 2);
+      } else if (st === 'complete') {
+        ctx.fillStyle = r.sector === currentSector ? 'rgba(56,217,100,0.28)' : 'rgba(56,217,100,0.16)';
+        ctx.strokeStyle = '#38d964';
       } else {
-        const isCurr = s.id === currentSector;
-        ctx.fillStyle = st === 'complete' ? (isCurr ? 'rgba(56, 217, 100, 0.28)' : 'rgba(56, 217, 100, 0.16)') : (isCurr ? 'rgba(255, 77, 79, 0.28)' : 'rgba(255, 77, 79, 0.16)');
-        ctx.strokeStyle = st === 'complete' ? '#38d964' : (isCurr ? '#7cc4fa' : '#ff4d4f');
-        ctx.fillRect(sx, sy, sw, sh);
-        ctx.lineWidth = isCurr ? 2 : 1.3;
-        ctx.strokeRect(sx, sy, sw, sh);
-        ctx.fillStyle = 'rgba(226, 237, 248, 0.6)';
-        ctx.font = 'bold 10px Consolas, monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
-        ctx.fillText(s.name, sx + sw / 2, sy + 5);
+        ctx.fillStyle = r.sector === currentSector ? 'rgba(255,77,79,0.28)' : 'rgba(255,77,79,0.15)';
+        ctx.strokeStyle = r.sector === currentSector ? '#7cc4fa' : '#ff4d4f';
+      }
+      ctx.fillRect(sx, sy, sw, sh);
+      ctx.lineWidth = r.sector === currentSector ? 1.8 : 1.1;
+      ctx.strokeRect(sx, sy, sw, sh);
+      ctx.fillStyle = visited ? 'rgba(226,237,248,0.68)' : 'rgba(148,163,184,0.45)';
+      ctx.font = sw < 56 ? 'bold 8px Consolas, monospace' : 'bold 10px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(visited ? r.name : '?', sx + sw / 2, sy + sh / 2);
+    }
+
+    // Level 1 landmarks (cryo tanks & bow helipad)
+    if (activeFloor === 1) {
+      if (isVisited('A')) {
+        ctx.fillStyle = 'rgba(140, 175, 205, 0.45)';
+        for (const [tx, tz] of [[-13.5, -16], [-13.5, -30], [13.5, -24]]) {
+          ctx.beginPath();
+          ctx.arc(toX(tx), toY(tz), 4.2 * scX, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      if (isVisited('E')) {
+        ctx.strokeStyle = '#f0b429';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(toX(0), toY(-50), 5.8 * scX, 0, Math.PI * 2);
+        ctx.stroke();
       }
     }
 
-    ctx.fillStyle = '#4c5c6e';
-    for (const c of containerSpecs) {
-      if (!isVisited(getSectorAt(c.x, c.z))) continue;
-      ctx.fillRect(toX(c.x - c.w / 2), toY(c.z - c.d / 2), c.w * scX, c.d * scZ);
+    // Stair indicators
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 10px Consolas, monospace';
+    ctx.textAlign = 'center';
+    if (activeFloor === 0) {
+      ctx.fillText('▲ ESC', toX(0), toY(-26));
+      ctx.fillText('▲ ESC', toX(9.8), toY(20));
+    } else if (activeFloor === 1) {
+      ctx.fillText('▼ ESC', toX(0), toY(-26));
+      ctx.fillText('▼ ESC', toX(9.8), toY(20));
+      ctx.fillText('▲ CAP', toX(0), toY(1));
+    } else if (activeFloor === 2) {
+      ctx.fillText('▼ CONVÉS', toX(0), toY(-1));
     }
 
+    // Doors on this floor
     for (const d of Object.values(doors)) {
-      const adjVisited = d.id === 'door_engine' ? isVisited('B') || isVisited('C') : d.id === 'door_bridge' ? isVisited('B') || isVisited('E') : true;
-      if (!adjVisited) continue;
-      ctx.fillStyle = d.locked ? '#ff2a2a' : '#38d964';
-      ctx.fillRect(toX(d.x) - 4, toY(d.z) - 4, 8, 8);
+      if (getFloorLevel(d.y) !== activeFloor) continue;
+      ctx.fillStyle = d.locked ? '#ff2a2a' : d.open ? '#38d964' : '#f0b429';
+      ctx.fillRect(toX(d.x) - 3.5, toY(d.z) - 3.5, 7, 7);
     }
 
+    // Pickups on this floor (inside visited sectors)
     for (const p of pickups) {
-      if (p.collected || !isVisited(getSectorAt(p.x, p.z))) continue;
-      const pxm = toX(p.x);
-      const pym = toY(p.z);
+      if (p.collected || getFloorLevel(p.y || 0) !== activeFloor) continue;
+      if (!isVisited(getSectorAt(p.x, p.z, p.y || 0))) continue;
       ctx.fillStyle = p.type === 'medkit' ? '#ff595e' : p.type === 'armor' ? '#38bdf8' : p.type === 'weapon' ? '#f0b429' : p.type === 'ammo' ? '#6ee060' : '#f4d35e';
-      ctx.fillRect(pxm - 3, pym - 3, 6, 6);
+      ctx.fillRect(toX(p.x) - 3, toY(p.z) - 3, 6, 6);
     }
 
-    if (objectiveTarget && Number.isFinite(objectiveTarget.x) && isVisited(getSectorAt(objectiveTarget.x, objectiveTarget.z))) {
+    // Objective target pulse if on this floor
+    if (objectiveTarget && getFloorLevel(objectiveTarget.y || 0) === activeFloor) {
       const pulse = 0.5 + 0.5 * Math.sin(timeSec * 4);
       ctx.strokeStyle = `rgba(124, 196, 250, ${0.5 + pulse * 0.5})`;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(toX(objectiveTarget.x), toY(objectiveTarget.z), 7 + pulse * 6, 0, Math.PI * 2);
+      ctx.arc(toX(objectiveTarget.x), toY(objectiveTarget.z), 7 + pulse * 5, 0, Math.PI * 2);
       ctx.stroke();
     }
 
+    // Player indicator (solid arrow if on viewed floor, dashed ring if on another floor)
     const px = toX(playerPos.x);
     const py = toY(playerPos.z);
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(-yaw);
-    ctx.fillStyle = '#e8f5ff';
-    ctx.beginPath();
-    ctx.moveTo(0, -8);
-    ctx.lineTo(5.5, 6);
-    ctx.lineTo(0, 2.6);
-    ctx.lineTo(-5.5, 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+    if (playerFloor === activeFloor) {
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(-yaw);
+      ctx.fillStyle = '#e8f5ff';
+      ctx.beginPath();
+      ctx.moveTo(0, -8);
+      ctx.lineTo(5.5, 6);
+      ctx.lineTo(0, 2.6);
+      ctx.lineTo(-5.5, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = 'rgba(232,245,255,0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(px, py, 7, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   return {
     doors,
     interactables,
+    getFloorHeight,
+    getFloorLevel,
     resolveHorizontalCollision,
     setGraphicsQuality,
     setGeneratorVisuals,
     setExtractionBeacon,
+    toggleDoor,
     unlockDoor,
     resetDoorsAndVisuals,
     update,

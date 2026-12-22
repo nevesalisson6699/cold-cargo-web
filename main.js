@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import { AudioEngine } from './audio.js?v=5';
-import { SECTORS, getSectorAt, isIndoorsAt, createShipMap } from './map.js?v=5';
-import { createCharacterTexturePack } from './textures.js?v=5';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { AudioEngine } from './audio.js?v=6';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=6';
+import { createCharacterTexturePack } from './textures.js?v=6';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=5';
-import { createEnemyManager } from './enemies.js?v=5';
+} from './puzzles.js?v=6';
+import { createEnemyManager } from './enemies.js?v=6';
 import {
   createUI,
   loadGraphicsSettings,
@@ -22,9 +23,9 @@ import {
   DIFFICULTY_PRESETS,
   loadDifficulty,
   saveDifficulty,
-} from './ui.js?v=5';
+} from './ui.js?v=6';
 
-console.log('[COLD CARGO] v13.0 — 132x224m');
+console.log('[COLD CARGO] v14.0 — Cold Fear Multi-Deck');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -96,11 +97,11 @@ const qaMode = new URLSearchParams(window.location.search).get('qa') === '1';
 let godMode = false;
 
 const SECTOR_TELEPORT_COORDS = {
-  A: { x: 0, z: 48 },
-  B: { x: 0, z: -64 },
-  C: { x: 38, z: -68 },
-  D: { x: -42, z: -68 },
-  E: { x: 0, z: -108 },
+  A: { x: 0, y: 0, z: 26 },
+  B: { x: 0, y: 0, z: 6 },
+  C: { x: 9.5, y: 0, z: -22 },
+  D: { x: -12, y: 0, z: -20 },
+  E: { x: 0, y: 8.4, z: -10 },
 };
 
 // ---------------------------------------------------------------------------
@@ -165,112 +166,189 @@ const shipMap = createShipMap({ THREE, scene, shootables, cameraObstacles });
 applyGraphicsSettings();
 
 // ---------------------------------------------------------------------------
-// Third-Person Player (Articulated Greybox)
+// Third-Person Player (Humanoid Cold Fear Silhouette + Optional GLTFLoader)
 // ---------------------------------------------------------------------------
 const playerGroup = new THREE.Group();
-playerGroup.position.set(0, 0, 48);
+playerGroup.position.set(0, 0, 26);
 scene.add(playerGroup);
 
 const playerBodyMeshes = [];
-function addPlayerMesh(parent, geo, mat, x, y, z) {
+const proceduralBodyMeshes = [];
+function addPlayerMesh(parent, geo, mat, x, y, z, isBodyPart = true) {
   const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
   m.castShadow = true;
   m.receiveShadow = true;
   parent.add(m);
   playerBodyMeshes.push(m);
+  if (isBodyPart) proceduralBodyMeshes.push(m);
   return m;
 }
 
 const charTex = createCharacterTexturePack(THREE);
 const jacketMat = new THREE.MeshStandardMaterial({
-  color: 0x3b5369,
+  color: 0x26394d,
   map: charTex.fabric.map,
   bumpMap: charTex.fabric.bumpMap,
   bumpScale: 0.025,
   roughnessMap: charTex.fabric.roughnessMap,
-  roughness: 0.9,
-  metalness: 0.05,
+  roughness: 0.88,
+  metalness: 0.06,
 });
 const pantsMat = new THREE.MeshStandardMaterial({
-  color: 0x26303b,
+  color: 0x1e252e,
   map: charTex.fabric.map,
   bumpMap: charTex.fabric.bumpMap,
-  bumpScale: 0.02,
+  bumpScale: 0.022,
   roughnessMap: charTex.fabric.roughnessMap,
-  roughness: 0.92,
+  roughness: 0.9,
   metalness: 0.04,
 });
-const playerArmorMat = new THREE.MeshStandardMaterial({
-  color: 0x8ea0b2,
-  map: charTex.kevlarArmor.map,
-  bumpMap: charTex.kevlarArmor.bumpMap,
-  bumpScale: 0.03,
-  roughnessMap: charTex.kevlarArmor.roughnessMap,
-  roughness: 0.62,
-  metalness: 0.45,
+const redVestMat = new THREE.MeshStandardMaterial({
+  color: 0xd9383c,
+  map: charTex.redVest.map,
+  bumpMap: charTex.redVest.bumpMap,
+  bumpScale: 0.032,
+  roughnessMap: charTex.redVest.roughnessMap,
+  roughness: 0.72,
+  metalness: 0.14,
 });
-const helmetMat = new THREE.MeshStandardMaterial({
-  color: 0x3b4856,
-  map: charTex.helmet.map,
-  bumpMap: charTex.helmet.bumpMap,
-  bumpScale: 0.025,
-  roughnessMap: charTex.helmet.roughnessMap,
-  roughness: 0.52,
-  metalness: 0.35,
+const hairMat = new THREE.MeshStandardMaterial({
+  color: 0x806342,
+  map: charTex.hair.map,
+  bumpMap: charTex.hair.bumpMap,
+  bumpScale: 0.028,
+  roughness: 0.76,
+  metalness: 0.05,
 });
-const visorMat = new THREE.MeshStandardMaterial({
-  color: 0x0c1622,
-  roughness: 0.14,
-  metalness: 0.85,
-  emissive: 0x0a2538,
-  emissiveIntensity: 0.35,
+const skinMat = new THREE.MeshStandardMaterial({
+  color: 0xe6c3a8,
+  map: charTex.skin.map,
+  roughness: 0.65,
+  metalness: 0.02,
 });
 const bootMat = new THREE.MeshStandardMaterial({
   color: 0xffffff,
   map: charTex.boots.map,
   bumpMap: charTex.boots.bumpMap,
-  bumpScale: 0.025,
+  bumpScale: 0.028,
   roughnessMap: charTex.boots.roughnessMap,
-  roughness: 0.78,
+  roughness: 0.76,
   metalness: 0.18,
 });
-const skinMat = new THREE.MeshStandardMaterial({ color: 0xd0a98d, roughness: 0.7 });
+const beltMat = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.7, metalness: 0.35 });
 const gunMat = new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.35, metalness: 0.75 });
 
-addPlayerMesh(playerGroup, new THREE.BoxGeometry(0.54, 0.74, 0.32), jacketMat, 0, 1.15, 0);
-addPlayerMesh(playerGroup, new THREE.BoxGeometry(0.48, 0.44, 0.36), playerArmorMat, 0, 1.24, 0);
-addPlayerMesh(playerGroup, new THREE.BoxGeometry(0.32, 0.34, 0.32), skinMat, 0, 1.72, 0);
-addPlayerMesh(playerGroup, new THREE.BoxGeometry(0.35, 0.14, 0.36), helmetMat, 0, 1.88, -0.02);
-addPlayerMesh(playerGroup, new THREE.BoxGeometry(0.28, 0.09, 0.05), visorMat, 0, 1.76, -0.17);
+// Tapered navy tactical jacket torso + open crimson Cold Fear flotation vest (zero Z-fighting!)
+const torso = addPlayerMesh(playerGroup, new THREE.CylinderGeometry(0.22, 0.175, 0.68, 12), jacketMat, 0, 1.17, 0);
+torso.scale.set(1.18, 1.0, 0.76);
+// Pelvis / hips transition & waist belt
+const hips = addPlayerMesh(playerGroup, new THREE.CylinderGeometry(0.18, 0.19, 0.18, 10), pantsMat, 0, 0.84, 0);
+hips.scale.set(1.12, 1.0, 0.78);
+const belt = addPlayerMesh(playerGroup, new THREE.CylinderGeometry(0.195, 0.195, 0.07, 12), beltMat, 0, 0.9, 0);
+belt.scale.set(1.15, 1.0, 0.8);
+// Open red vest panels (distinct offsets cleanly outside torso)
+const vestBack = addPlayerMesh(playerGroup, new THREE.CylinderGeometry(0.238, 0.21, 0.46, 10, 1, false, Math.PI * 0.58, Math.PI * 0.84), redVestMat, 0, 1.24, 0.015);
+vestBack.scale.set(1.22, 1.0, 0.84);
+const vestFrontL = addPlayerMesh(playerGroup, new THREE.CapsuleGeometry(0.085, 0.32, 4, 8), redVestMat, -0.155, 1.23, -0.13);
+vestFrontL.scale.set(1.0, 1.0, 0.7);
+const vestFrontR = addPlayerMesh(playerGroup, new THREE.CapsuleGeometry(0.085, 0.32, 4, 8), redVestMat, 0.155, 1.23, -0.13);
+vestFrontR.scale.set(1.0, 1.0, 0.7);
+const vestCollar = addPlayerMesh(playerGroup, new THREE.TorusGeometry(0.16, 0.045, 6, 14, Math.PI * 1.25), redVestMat, 0, 1.49, 0.01);
+vestCollar.rotation.set(Math.PI / 2, 0, -Math.PI * 0.125);
+// Shoulder vest straps
+for (const sx of [-0.15, 0.15]) {
+  const strap = addPlayerMesh(playerGroup, new THREE.CapsuleGeometry(0.04, 0.12, 3, 6), redVestMat, sx, 1.49, -0.02);
+  strap.rotation.x = Math.PI / 2;
+}
 
+// Rounded neck + anatomical head + sculpted layered hair (no square helmet or visor box!)
+addPlayerMesh(playerGroup, new THREE.CylinderGeometry(0.068, 0.082, 0.14, 10), skinMat, 0, 1.56, 0);
+const head = addPlayerMesh(playerGroup, new THREE.SphereGeometry(0.145, 16, 14), skinMat, 0, 1.72, -0.01);
+head.scale.set(0.92, 1.06, 1.02);
+// Hair crown cap + back volume + side tufts + swept bangs (spaced slightly outside skull to avoid Z-fighting)
+const hairCrown = addPlayerMesh(playerGroup, new THREE.SphereGeometry(0.156, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat, 0, 1.745, 0.01);
+hairCrown.scale.set(0.96, 1.04, 1.06);
+const hairBack = addPlayerMesh(playerGroup, new THREE.CapsuleGeometry(0.1, 0.12, 4, 10), hairMat, 0, 1.7, 0.095);
+hairBack.scale.set(1.18, 0.9, 0.68);
+const hairBangs = addPlayerMesh(playerGroup, new THREE.CapsuleGeometry(0.048, 0.14, 4, 8), hairMat, 0.02, 1.815, -0.105);
+hairBangs.rotation.z = Math.PI / 2 - 0.18;
+
+// Articulated Capsule Legs + Kneepads + Contoured Boots
 const leftLegPivot = new THREE.Group();
-leftLegPivot.position.set(-0.15, 0.78, 0);
+leftLegPivot.position.set(-0.135, 0.78, 0);
 playerGroup.add(leftLegPivot);
-addPlayerMesh(leftLegPivot, new THREE.BoxGeometry(0.19, 0.78, 0.2), pantsMat, 0, -0.39, 0);
-addPlayerMesh(leftLegPivot, new THREE.BoxGeometry(0.2, 0.16, 0.24), bootMat, 0, -0.7, -0.02);
+addPlayerMesh(leftLegPivot, new THREE.CapsuleGeometry(0.082, 0.52, 4, 8), pantsMat, 0, -0.34, 0);
+addPlayerMesh(leftLegPivot, new THREE.SphereGeometry(0.08, 8, 6), beltMat, 0, -0.36, -0.045);
+addPlayerMesh(leftLegPivot, new THREE.CapsuleGeometry(0.072, 0.11, 4, 8), bootMat, 0, -0.68, -0.04).rotation.x = Math.PI / 2;
 
 const rightLegPivot = new THREE.Group();
-rightLegPivot.position.set(0.15, 0.78, 0);
+rightLegPivot.position.set(0.135, 0.78, 0);
 playerGroup.add(rightLegPivot);
-addPlayerMesh(rightLegPivot, new THREE.BoxGeometry(0.19, 0.78, 0.2), pantsMat, 0, -0.39, 0);
-addPlayerMesh(rightLegPivot, new THREE.BoxGeometry(0.2, 0.16, 0.24), bootMat, 0, -0.7, -0.02);
+addPlayerMesh(rightLegPivot, new THREE.CapsuleGeometry(0.082, 0.52, 4, 8), pantsMat, 0, -0.34, 0);
+addPlayerMesh(rightLegPivot, new THREE.SphereGeometry(0.08, 8, 6), beltMat, 0, -0.36, -0.045);
+addPlayerMesh(rightLegPivot, new THREE.CapsuleGeometry(0.072, 0.11, 4, 8), bootMat, 0, -0.68, -0.04).rotation.x = Math.PI / 2;
 
+// Articulated Capsule Arms + Shoulder Caps + Dark Leather Gloves
 const leftArmPivot = new THREE.Group();
-leftArmPivot.position.set(-0.37, 1.44, 0);
+leftArmPivot.position.set(-0.31, 1.43, 0);
 playerGroup.add(leftArmPivot);
-addPlayerMesh(leftArmPivot, new THREE.BoxGeometry(0.16, 0.62, 0.16), jacketMat, 0, -0.26, 0);
-addPlayerMesh(leftArmPivot, new THREE.BoxGeometry(0.15, 0.12, 0.16), bootMat, 0, -0.54, 0);
+addPlayerMesh(leftArmPivot, new THREE.SphereGeometry(0.09, 10, 8), jacketMat, 0, 0, 0);
+addPlayerMesh(leftArmPivot, new THREE.CapsuleGeometry(0.068, 0.42, 4, 8), jacketMat, 0, -0.25, 0);
+addPlayerMesh(leftArmPivot, new THREE.SphereGeometry(0.068, 8, 8), bootMat, 0, -0.52, 0);
 
 const rightArmPivot = new THREE.Group();
-rightArmPivot.position.set(0.37, 1.44, 0);
+rightArmPivot.position.set(0.31, 1.43, 0);
 playerGroup.add(rightArmPivot);
-addPlayerMesh(rightArmPivot, new THREE.BoxGeometry(0.16, 0.62, 0.16), jacketMat, 0, -0.26, 0);
-addPlayerMesh(rightArmPivot, new THREE.BoxGeometry(0.15, 0.12, 0.16), bootMat, 0, -0.54, 0);
+addPlayerMesh(rightArmPivot, new THREE.SphereGeometry(0.09, 10, 8), jacketMat, 0, 0, 0);
+addPlayerMesh(rightArmPivot, new THREE.CapsuleGeometry(0.068, 0.42, 4, 8), jacketMat, 0, -0.25, 0);
+addPlayerMesh(rightArmPivot, new THREE.SphereGeometry(0.068, 8, 8), bootMat, 0, -0.52, 0);
+
+// Optional GLTFLoader hook (reads manifest.json so missing player.glb NEVER emits a 404 console error)
+let externalPlayerRoot = null;
+async function tryLoadExternalPlayerGLB() {
+  try {
+    const forceGlb = new URLSearchParams(window.location.search).get('glb') === '1';
+    let glbPath = forceGlb ? './assets/models/player.glb' : null;
+    if (!glbPath) {
+      const resp = await fetch('./assets/models/manifest.json', { cache: 'no-cache' });
+      if (!resp.ok) return;
+      const manifest = await resp.json();
+      glbPath = manifest?.player || null;
+    }
+    if (!glbPath) return;
+    const loader = new GLTFLoader();
+    loader.load(
+      glbPath,
+      (gltf) => {
+        const model = gltf.scene;
+        const box = new THREE.Box3().setFromObject(model);
+        const h = Math.max(0.01, box.max.y - box.min.y);
+        model.scale.setScalar(1.8 / h);
+        model.traverse((node) => {
+          if (node.isMesh) {
+            node.castShadow = true;
+            node.receiveShadow = true;
+          }
+        });
+        externalPlayerRoot = model;
+        playerGroup.add(model);
+        for (const m of proceduralBodyMeshes) m.visible = false;
+      },
+      undefined,
+      () => {
+        // Fallback silently to procedural Cold Fear model
+      }
+    );
+  } catch {
+    // Fallback silently to procedural Cold Fear model
+  }
+}
+tryLoadExternalPlayerGLB();
 
 // Weapon aligned so that when rightArmPivot rotates +PI/2 forward, gun barrel points straight along -Z
 const weaponGroup = new THREE.Group();
-weaponGroup.position.set(0, -0.56, 0.02);
+weaponGroup.position.set(0, -0.54, 0.02);
 weaponGroup.rotation.x = -Math.PI / 2;
 rightArmPivot.add(weaponGroup);
 const bladeMat = new THREE.MeshStandardMaterial({ color: 0xdce3ea, roughness: 0.18, metalness: 0.95 });
@@ -285,18 +363,18 @@ for (const id of ['knife', 'pistol', 'shotgun', 'smg']) {
   weaponGroup.add(weaponModels[id]);
 }
 // Pistola: slide polido, corpo fosco, cano, empunhadura, guarda-mato e mira
-addPlayerMesh(weaponModels.pistol, new THREE.BoxGeometry(0.08, 0.07, 0.34), steelBrightMat, 0, 0.025, -0.14);
-addPlayerMesh(weaponModels.pistol, new THREE.BoxGeometry(0.076, 0.05, 0.3), gunMat, 0, -0.02, -0.12);
-addPlayerMesh(weaponModels.pistol, new THREE.CylinderGeometry(0.018, 0.018, 0.08, 8), gunMat, 0, 0.025, -0.33).rotation.x = Math.PI / 2;
-addPlayerMesh(weaponModels.pistol, new THREE.BoxGeometry(0.068, 0.15, 0.085), gripMat, 0, -0.1, -0.01).rotation.x = -0.18;
-addPlayerMesh(weaponModels.pistol, new THREE.BoxGeometry(0.022, 0.04, 0.09), gunMat, 0, -0.05, -0.09);
-addPlayerMesh(weaponModels.pistol, new THREE.BoxGeometry(0.018, 0.018, 0.02), sightDotMat, 0, 0.068, -0.28);
+addPlayerMesh(weaponModels.pistol, new THREE.BoxGeometry(0.08, 0.07, 0.34), steelBrightMat, 0, 0.025, -0.14, false);
+addPlayerMesh(weaponModels.pistol, new THREE.BoxGeometry(0.076, 0.05, 0.3), gunMat, 0, -0.02, -0.12, false);
+addPlayerMesh(weaponModels.pistol, new THREE.CylinderGeometry(0.018, 0.018, 0.08, 8), gunMat, 0, 0.025, -0.33, false).rotation.x = Math.PI / 2;
+addPlayerMesh(weaponModels.pistol, new THREE.BoxGeometry(0.068, 0.15, 0.085), gripMat, 0, -0.1, -0.01, false).rotation.x = -0.18;
+addPlayerMesh(weaponModels.pistol, new THREE.BoxGeometry(0.022, 0.04, 0.09), gunMat, 0, -0.05, -0.09, false);
+addPlayerMesh(weaponModels.pistol, new THREE.BoxGeometry(0.018, 0.018, 0.02), sightDotMat, 0, 0.068, -0.28, false);
 // Faca: lâmina chanfrada de aço, guarda, cabo de madeira e pomo metálico
-addPlayerMesh(weaponModels.knife, new THREE.BoxGeometry(0.02, 0.055, 0.24), bladeMat, 0, 0, -0.2);
-addPlayerMesh(weaponModels.knife, new THREE.ConeGeometry(0.032, 0.1, 4), bladeMat, 0, 0, -0.36).rotation.x = -Math.PI / 2;
-addPlayerMesh(weaponModels.knife, new THREE.BoxGeometry(0.055, 0.085, 0.022), steelBrightMat, 0, 0, -0.075);
-addPlayerMesh(weaponModels.knife, new THREE.BoxGeometry(0.044, 0.058, 0.125), woodMat, 0, 0, 0.0);
-addPlayerMesh(weaponModels.knife, new THREE.BoxGeometry(0.048, 0.062, 0.022), steelBrightMat, 0, 0, 0.072);
+addPlayerMesh(weaponModels.knife, new THREE.BoxGeometry(0.02, 0.055, 0.24), bladeMat, 0, 0, -0.2, false);
+addPlayerMesh(weaponModels.knife, new THREE.ConeGeometry(0.032, 0.1, 4), bladeMat, 0, 0, -0.36, false).rotation.x = -Math.PI / 2;
+addPlayerMesh(weaponModels.knife, new THREE.BoxGeometry(0.055, 0.085, 0.022), steelBrightMat, 0, 0, -0.075, false);
+addPlayerMesh(weaponModels.knife, new THREE.BoxGeometry(0.044, 0.058, 0.125), woodMat, 0, 0, 0.0, false);
+addPlayerMesh(weaponModels.knife, new THREE.BoxGeometry(0.048, 0.062, 0.022), steelBrightMat, 0, 0, 0.072, false);
 // Shotgun: receptor, cano + tubo de munição, guarda-mão e coronha de madeira, massa de mira
 addPlayerMesh(weaponModels.shotgun, new THREE.CylinderGeometry(0.024, 0.024, 0.72, 8), steelBrightMat, 0, 0.025, -0.34).rotation.x = Math.PI / 2;
 addPlayerMesh(weaponModels.shotgun, new THREE.CylinderGeometry(0.02, 0.02, 0.56, 8), gunMat, 0, -0.022, -0.27).rotation.x = Math.PI / 2;
@@ -380,143 +458,147 @@ function buildPickups() {
 
   for (const spec of createWorldItemSpecs()) {
     const group = new THREE.Group();
-    group.position.set(spec.x, 0, spec.z);
+    group.position.set(spec.x, spec.y || 0, spec.z);
 
     if (spec.type === 'medkit') {
       const box = new THREE.Mesh(
-        new THREE.BoxGeometry(0.5, 0.24, 0.36),
-        new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.38, metalness: 0.15, emissive: 0x2b0b0e, emissiveIntensity: 0.32 })
+        new THREE.BoxGeometry(0.46, 0.16, 0.34),
+        new THREE.MeshStandardMaterial({ color: 0xe6ecf2, roughness: 0.42, metalness: 0.18 })
       );
-      box.position.y = 0.14;
+      box.position.y = 0.09;
       group.add(box);
-      const redMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
-      const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.065), redMat);
-      c1.position.y = 0.27;
+      const redMat = new THREE.MeshBasicMaterial({ color: 0xd92626 });
+      const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.025, 0.055), redMat);
+      c1.position.y = 0.18;
       group.add(c1);
-      const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.04, 0.22), redMat);
-      c2.position.y = 0.27;
+      const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.025, 0.18), redMat);
+      c2.position.y = 0.18;
       group.add(c2);
-      // Handle & metal latches
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.05), steelBrightMat);
-      handle.position.set(0, 0.16, 0.2);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.04), steelBrightMat);
+      handle.position.set(0, 0.11, 0.18);
       group.add(handle);
-      for (const lx of [-0.16, 0.16]) {
-        const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.04), steelBrightMat);
-        clasp.position.set(lx, 0.2, 0.185);
+      for (const lx of [-0.14, 0.14]) {
+        const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.03), steelBrightMat);
+        clasp.position.set(lx, 0.13, 0.175);
         group.add(clasp);
       }
     } else if (spec.type === 'ammo') {
-      const baseColor = spec.ammoFor === 'shotgun' ? 0xc93b3f : spec.ammoFor === 'smg' ? 0xd99e1e : 0x45993b;
+      const baseColor = spec.ammoFor === 'shotgun' ? 0xb53438 : spec.ammoFor === 'smg' ? 0xc28e1e : 0x3f7d3a;
       const box = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.2, 0.3),
-        new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.48, metalness: 0.45, emissive: baseColor, emissiveIntensity: 0.18 })
+        new THREE.BoxGeometry(0.38, 0.19, 0.24),
+        new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.5, metalness: 0.52 })
       );
-      box.position.y = 0.11;
+      box.position.y = 0.1;
       group.add(box);
       const lid = new THREE.Mesh(
-        new THREE.BoxGeometry(0.45, 0.05, 0.33),
-        new THREE.MeshStandardMaterial({ color: 0x2c343d, roughness: 0.45, metalness: 0.65 })
+        new THREE.BoxGeometry(0.41, 0.045, 0.27),
+        new THREE.MeshStandardMaterial({ color: 0x2c343d, roughness: 0.44, metalness: 0.68 })
       );
-      lid.position.y = 0.22;
+      lid.position.y = 0.21;
       group.add(lid);
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.04, 0.31), new THREE.MeshBasicMaterial({ color: spec.color }));
-      stripe.position.y = 0.13;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.035, 0.25), new THREE.MeshBasicMaterial({ color: spec.color }));
+      stripe.position.y = 0.11;
       group.add(stripe);
     } else if (spec.type === 'weapon') {
       const wMat = new THREE.MeshStandardMaterial({
         color: spec.color,
-        roughness: 0.32,
-        metalness: 0.7,
+        roughness: 0.34,
+        metalness: 0.72,
         emissive: spec.color,
-        emissiveIntensity: 0.28,
+        emissiveIntensity: 0.18,
       });
       const longGun = spec.weaponId === 'shotgun';
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, longGun ? 0.42 : 0.46), gunMat);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, longGun ? 0.42 : 0.44), gunMat);
       body.position.y = 0.52;
       group.add(body);
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, longGun ? 0.62 : 0.28, 8), steelBrightMat);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, longGun ? 0.6 : 0.26, 8), steelBrightMat);
       barrel.rotation.x = Math.PI / 2;
-      barrel.position.set(0, 0.54, longGun ? -0.36 : -0.3);
+      barrel.position.set(0, 0.54, longGun ? -0.36 : -0.29);
       group.add(barrel);
-      const accent = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.06, longGun ? 0.24 : 0.2), wMat);
+      const accent = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.055, longGun ? 0.24 : 0.2), wMat);
       accent.position.set(0, 0.49, longGun ? -0.22 : -0.05);
       group.add(accent);
-      const mag = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.22, 0.08), gripMat);
+      const mag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.075), gripMat);
       mag.position.set(0, 0.39, longGun ? 0.06 : -0.06);
       group.add(mag);
       if (longGun) {
-        const stock = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.11, 0.3), woodMat);
-        stock.position.set(0, 0.48, 0.32);
+        const stock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.28), woodMat);
+        stock.position.set(0, 0.48, 0.31);
         group.add(stock);
       }
     } else if (spec.type === 'armor') {
       const vestMat = new THREE.MeshStandardMaterial({
-        color: 0x2ca2db,
-        roughness: 0.42,
-        metalness: 0.4,
-        emissive: 0x0c4a6e,
-        emissiveIntensity: 0.45,
+        color: 0x3b6e8c,
+        map: charTex.kevlarArmor.map,
+        bumpMap: charTex.kevlarArmor.bumpMap,
+        bumpScale: 0.028,
+        roughness: 0.55,
+        metalness: 0.38,
       });
-      const plateMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.55 });
-      const vest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.2), vestMat);
-      vest.position.y = 0.42;
+      const plateMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.46, metalness: 0.62 });
+      const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.19, 0.44, 10), vestMat);
+      vest.scale.set(1.15, 1.0, 0.58);
+      vest.position.y = 0.36;
       group.add(vest);
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.3, 0.23), plateMat);
-      plate.position.y = 0.44;
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.06), plateMat);
+      plate.position.set(0, 0.38, -0.115);
       group.add(plate);
-      const strapL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 0.22), vestMat);
-      strapL.position.set(-0.15, 0.72, 0);
+      const strapL = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.12, 3, 6), vestMat);
+      strapL.position.set(-0.14, 0.62, 0);
       group.add(strapL);
-      const strapR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 0.22), vestMat);
-      strapR.position.set(0.15, 0.72, 0);
+      const strapR = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.12, 3, 6), vestMat);
+      strapR.position.set(0.14, 0.62, 0);
       group.add(strapR);
     } else if (spec.itemId?.startsWith('fuse_')) {
-      const copperMat = new THREE.MeshStandardMaterial({ color: 0xb87333, roughness: 0.3, metalness: 0.85 });
+      const copperMat = new THREE.MeshStandardMaterial({ color: 0xb87333, roughness: 0.28, metalness: 0.88 });
       const core = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.085, 0.085, 0.28, 12),
-        new THREE.MeshStandardMaterial({ color: spec.color, emissive: spec.color, emissiveIntensity: 0.85, roughness: 0.2 })
+        new THREE.CylinderGeometry(0.072, 0.072, 0.26, 12),
+        new THREE.MeshStandardMaterial({ color: spec.color, emissive: spec.color, emissiveIntensity: 0.55, roughness: 0.22 })
       );
-      core.position.y = 0.55;
+      core.position.y = 0.5;
       group.add(core);
-      for (const dy of [-0.17, 0.17]) {
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.08, 12), copperMat);
-        cap.position.y = 0.55 + dy;
+      for (const dy of [-0.155, 0.155]) {
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.07, 12), copperMat);
+        cap.position.y = 0.5 + dy;
         group.add(cap);
       }
     } else if (spec.itemId === 'maint_card' || spec.itemId === 'bridge_card') {
       const card = new THREE.Mesh(
-        new THREE.BoxGeometry(0.4, 0.04, 0.26),
-        new THREE.MeshStandardMaterial({ color: spec.color, emissive: spec.color, emissiveIntensity: 0.5, roughness: 0.28, metalness: 0.55 })
+        new THREE.BoxGeometry(0.36, 0.028, 0.23),
+        new THREE.MeshStandardMaterial({ color: spec.color, emissive: spec.color, emissiveIntensity: 0.28, roughness: 0.28, metalness: 0.55 })
       );
-      card.position.y = 0.55;
+      card.position.y = 0.5;
       group.add(card);
       const chip = new THREE.Mesh(
-        new THREE.BoxGeometry(0.09, 0.05, 0.07),
+        new THREE.BoxGeometry(0.08, 0.036, 0.06),
         new THREE.MeshStandardMaterial({ color: 0xf4c430, roughness: 0.25, metalness: 0.9 })
       );
-      chip.position.set(-0.1, 0.55, 0.02);
+      chip.position.set(-0.09, 0.5, 0.02);
       group.add(chip);
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.048, 0.045), gripMat);
-      stripe.position.set(0, 0.55, -0.08);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.034, 0.04), gripMat);
+      stripe.position.set(0, 0.5, -0.07);
       group.add(stripe);
     } else {
       const geo = spec.itemId?.startsWith('note_')
-        ? new THREE.BoxGeometry(0.38, 0.04, 0.48)
-        : new THREE.BoxGeometry(0.38, 0.05, 0.26);
+        ? new THREE.BoxGeometry(0.34, 0.025, 0.44)
+        : new THREE.BoxGeometry(0.34, 0.04, 0.24);
       const mat = new THREE.MeshStandardMaterial({
         color: spec.color,
         emissive: spec.color,
-        emissiveIntensity: 0.45,
-        roughness: 0.35,
+        emissiveIntensity: 0.22,
+        roughness: 0.42,
       });
       const m = new THREE.Mesh(geo, mat);
-      m.position.y = 0.55;
+      m.position.y = 0.5;
       group.add(m);
     }
 
-    const glow = new THREE.PointLight(spec.color, 3.2, 4.5, 2);
-    glow.position.y = 0.75;
-    group.add(glow);
+    // Subtle non-neon accent light only on key items, weapons & armor (saves FPS & looks grounded)
+    if (spec.type === 'item' || spec.type === 'weapon' || spec.type === 'armor') {
+      const glow = new THREE.PointLight(spec.color, 0.75, 2.4, 2);
+      glow.position.y = 0.72;
+      group.add(glow);
+    }
 
     scene.add(group);
     pickups.push({ ...spec, collected: false, mesh: group });
@@ -538,24 +620,24 @@ const INTRO_SHOT_DURATION = 3.5;
 const INTRO_SHOTS = [
   {
     caption: '02:14 — Atlântico Sul. O sinal de emergência do M/V Meridian-4 cessou no meio da tempestade.',
-    fromPos: [14, 7.5, 22],
-    toPos: [8, 5.2, 16],
-    fromLook: [0, 2.0, -14],
-    toLook: [0, 2.2, -10],
+    fromPos: [0, 3.4, 41],
+    toPos: [-8, 8.5, 32],
+    fromLook: [0, 2.2, 12],
+    toLook: [0, 6.2, -16],
   },
   {
-    caption: 'Uma onda arrebentou o bote da equipe de resgate. Você subiu ao convés — sozinho e sem sinal.',
-    fromPos: [-10, 4.4, 17],
-    toPos: [-4.5, 3.1, 13.5],
-    fromLook: [0, 1.0, 15.0],
-    toLook: [0, 1.4, 6.0],
+    caption: 'Seu bote atracou na popa escura. Os tanques criogênicos rangem acima dos corredores alagados.',
+    fromPos: [-12, 9.2, 24],
+    toPos: [-4.5, 3.6, 29],
+    fromLook: [0, 6.0, -20],
+    toLook: [0, 1.6, 16],
   },
   {
-    caption: 'Descubra o que aconteceu. Ligue a energia. Saia daqui antes do amanhecer.',
-    fromPos: [2.2, 3.4, 8.5],
-    toPos: [0.7, 2.1, 13.8],
-    fromLook: [0, 2.4, -14],
-    toLook: [0, 1.7, 6.0],
+    caption: 'Entre no casco. Religar a energia e chegar à Sala do Capitão é a única saída.',
+    fromPos: [3.2, 2.8, 22],
+    toPos: [0.8, 2.1, 29.5],
+    fromLook: [0, 1.6, 10],
+    toLook: [0, 1.6, 18],
   },
 ];
 const INTRO_TOTAL_DURATION = INTRO_SHOTS.length * INTRO_SHOT_DURATION;
@@ -700,6 +782,7 @@ const enemyManager = createEnemyManager({
   scene,
   shootables,
   resolveHorizontalCollision: shipMap.resolveHorizontalCollision,
+  getFloorHeight: shipMap.getFloorHeight,
   onPlayerDamage: (dmg) => {
     if (gameOver || missionComplete || paused || introActive || ui.isMapOpen() || !started || godMode || dodgeTimer > 0) return;
     let remaining = dmg;
@@ -871,24 +954,24 @@ function getObjectiveText() {
 }
 
 function getObjectiveTarget() {
-  if (extractionReady) return { x: WORLD_OBJECT_SPECS.raft.x, z: WORLD_OBJECT_SPECS.raft.z };
-  if (bridgeUnlocked) return { x: WORLD_OBJECT_SPECS.radio.x, z: WORLD_OBJECT_SPECS.radio.z };
+  if (extractionReady) return { x: WORLD_OBJECT_SPECS.raft.x, y: WORLD_OBJECT_SPECS.raft.y || 0, z: WORLD_OBJECT_SPECS.raft.z };
+  if (bridgeUnlocked) return { x: WORLD_OBJECT_SPECS.radio.x, y: WORLD_OBJECT_SPECS.radio.y || 0, z: WORLD_OBJECT_SPECS.radio.z };
   if (generatorActive && !inventory.has('bridge_card')) {
-    return { x: WORLD_OBJECT_SPECS.safe.x, z: WORLD_OBJECT_SPECS.safe.z };
+    return { x: WORLD_OBJECT_SPECS.safe.x, y: WORLD_OBJECT_SPECS.safe.y || 0, z: WORLD_OBJECT_SPECS.safe.z };
   }
-  if (generatorActive) return { x: shipMap.doors.door_bridge.x, z: shipMap.doors.door_bridge.z };
-  if (fusesInstalled) return { x: WORLD_OBJECT_SPECS.generator.x, z: WORLD_OBJECT_SPECS.generator.z };
+  if (generatorActive) return { x: shipMap.doors.door_bridge.x, y: shipMap.doors.door_bridge.y || 0, z: shipMap.doors.door_bridge.z };
+  if (fusesInstalled) return { x: WORLD_OBJECT_SPECS.generator.x, y: WORLD_OBJECT_SPECS.generator.y || 0, z: WORLD_OBJECT_SPECS.generator.z };
   if (!inventory.has('maint_card')) {
     const mc = pickups.find((p) => !p.collected && p.itemId === 'maint_card');
-    if (mc) return { x: mc.x, z: mc.z };
+    if (mc) return { x: mc.x, y: mc.y || 0, z: mc.z };
   }
   const missingFuse = pickups.find((p) => !p.collected && p.itemId?.startsWith('fuse_'));
-  if (missingFuse) return { x: missingFuse.x, z: missingFuse.z };
-  return { x: WORLD_OBJECT_SPECS.fusePanel.x, z: WORLD_OBJECT_SPECS.fusePanel.z };
+  if (missingFuse) return { x: missingFuse.x, y: missingFuse.y || 0, z: missingFuse.z };
+  return { x: WORLD_OBJECT_SPECS.fusePanel.x, y: WORLD_OBJECT_SPECS.fusePanel.y || 0, z: WORLD_OBJECT_SPECS.fusePanel.z };
 }
 
 function resetGame() {
-  playerGroup.position.set(0, 0, 48);
+  playerGroup.position.set(0, 0, 26);
   playerGroup.rotation.set(0, 0, 0);
   yaw = 0;
   pitch = 0.06;
@@ -1071,6 +1154,8 @@ window.addEventListener('keydown', (e) => {
       isAiming = false;
       exitPointerLockSafe();
       ui.openMap(getObjectiveText());
+      const curFloor = getFloorLevel(playerGroup.position.y);
+      ui.setMapViewFloor?.(curFloor);
       shipMap.drawFullMap(
         ui.el.fullMap,
         playerGroup.position,
@@ -1081,7 +1166,8 @@ window.addEventListener('keydown', (e) => {
         shipTime,
         visitedSectors,
         computeSectorStatus(),
-        lastObjectiveTarget
+        lastObjectiveTarget,
+        ui.getMapViewFloor ? ui.getMapViewFloor() : curFloor
       );
     }
     return;
@@ -1321,7 +1407,7 @@ function meleeAttack(w) {
     for (const s of [-0.35, 0, 0.35]) {
       tmpMeleeOrigin.set(
         playerGroup.position.x + tmpMeleeRight.x * s,
-        h,
+        playerGroup.position.y + h,
         playerGroup.position.z + tmpMeleeRight.z * s
       );
       raycaster.set(tmpMeleeOrigin, tmpMeleeDir);
@@ -1465,6 +1551,7 @@ function fireWeapon() {
 // ---------------------------------------------------------------------------
 function computeBestInteraction(enemyInteract) {
   const px = playerGroup.position.x;
+  const py = playerGroup.position.y;
   const pz = playerGroup.position.z;
   const ik = formatKeyCode(controlSettings.keybinds.interact);
 
@@ -1479,7 +1566,7 @@ function computeBestInteraction(enemyInteract) {
 
   for (const p of pickups) {
     if (p.collected) continue;
-    if (Math.hypot(px - p.x, pz - p.z) <= 2.15) {
+    if (Math.abs(py - (p.y || 0)) < 2.2 && Math.hypot(px - p.x, pz - p.z) <= 2.25) {
       return {
         kind: 'pickup',
         pickup: p,
@@ -1489,35 +1576,48 @@ function computeBestInteraction(enemyInteract) {
     }
   }
 
-  // Doors
+  // Locked doors
   const doorEngine = shipMap.doors.door_engine;
-  if (doorEngine?.locked && Math.hypot(px - doorEngine.x, pz - doorEngine.z) <= 2.9) {
+  if (doorEngine?.locked && Math.abs(py - (doorEngine.y || 0)) < 2.2 && Math.hypot(px - doorEngine.x, pz - doorEngine.z) <= 2.9) {
     return {
       kind: 'door_engine',
-      text: inventory.has('maint_card') ? `[${ik}] DESTRANCAR SALA DE MÁQUINAS` : 'REQUER: CARTÃO DE MANUTENÇÃO',
+      text: inventory.has('maint_card') ? `[${ik}] DESTRANCAR PRAÇA DE MÁQUINAS` : 'REQUER: CARTÃO DE MANUTENÇÃO',
       cls: inventory.has('maint_card') ? 'info' : 'locked',
     };
   }
 
   const doorBridge = shipMap.doors.door_bridge;
-  if (doorBridge?.locked && Math.hypot(px - doorBridge.x, pz - doorBridge.z) <= 2.9) {
+  if (doorBridge?.locked && Math.abs(py - (doorBridge.y || 0)) < 2.2 && Math.hypot(px - doorBridge.x, pz - doorBridge.z) <= 2.9) {
     if (!generatorActive) {
       return { kind: 'door_bridge', text: 'ENERGIA DESLIGADA (SETOR C)', cls: 'locked' };
     }
     return {
       kind: 'door_bridge',
-      text: inventory.has('bridge_card') ? `[${ik}] ABRIR PONTE DE COMANDO` : 'REQUER: CARTÃO DA PONTE',
+      text: inventory.has('bridge_card') ? `[${ik}] ABRIR SALA DO CAPITÃO` : 'REQUER: CARTÃO DA PONTE',
       cls: inventory.has('bridge_card') ? 'info' : 'locked',
     };
   }
 
+  // Unlocked interactive room doors (open/close sliding door)
+  for (const d of Object.values(shipMap.doors)) {
+    if (d.locked) continue;
+    if (Math.abs(py - (d.y || 0)) < 2.2 && Math.hypot(px - d.x, pz - d.z) <= 2.4) {
+      return {
+        kind: 'door_toggle',
+        doorId: d.id,
+        text: `[${ik}] ${d.open ? 'FECHAR' : 'ABRIR'} ${d.label}`,
+        cls: 'info',
+      };
+    }
+  }
+
   // Safe
-  if (!safeUnlocked && Math.hypot(px - WORLD_OBJECT_SPECS.safe.x, pz - WORLD_OBJECT_SPECS.safe.z) <= INTERACT_DIST) {
+  if (!safeUnlocked && Math.abs(py - (WORLD_OBJECT_SPECS.safe.y || 0)) < 2.2 && Math.hypot(px - WORLD_OBJECT_SPECS.safe.x, pz - WORLD_OBJECT_SPECS.safe.z) <= INTERACT_DIST) {
     return { kind: 'safe', text: `[${ik}] COFRE DA PONTE (SENHA)`, cls: 'info' };
   }
 
   // Fuse Panel
-  if (!fusesInstalled && Math.hypot(px - WORLD_OBJECT_SPECS.fusePanel.x, pz - WORLD_OBJECT_SPECS.fusePanel.z) <= INTERACT_DIST) {
+  if (!fusesInstalled && Math.abs(py - (WORLD_OBJECT_SPECS.fusePanel.y || 0)) < 2.2 && Math.hypot(px - WORLD_OBJECT_SPECS.fusePanel.x, pz - WORLD_OBJECT_SPECS.fusePanel.z) <= INTERACT_DIST) {
     const owned = FUSE_SEQUENCE.filter((id) => inventory.has(id)).length;
     return {
       kind: 'fuse_panel',
@@ -1527,7 +1627,7 @@ function computeBestInteraction(enemyInteract) {
   }
 
   // Generator
-  if (!generatorActive && Math.hypot(px - WORLD_OBJECT_SPECS.generator.x, pz - WORLD_OBJECT_SPECS.generator.z) <= 3.1) {
+  if (!generatorActive && Math.abs(py - (WORLD_OBJECT_SPECS.generator.y || 0)) < 2.2 && Math.hypot(px - WORLD_OBJECT_SPECS.generator.x, pz - WORLD_OBJECT_SPECS.generator.z) <= 3.3) {
     return {
       kind: 'generator',
       text: fusesInstalled ? `[${ik}] ATIVAR GERADOR PRINCIPAL` : 'ENCAIXE OS FUSÍVEIS PRIMEIRO',
@@ -1536,18 +1636,18 @@ function computeBestInteraction(enemyInteract) {
   }
 
   // Bridge Radio
-  if (!extractionReady && Math.hypot(px - WORLD_OBJECT_SPECS.radio.x, pz - WORLD_OBJECT_SPECS.radio.z) <= 2.9) {
+  if (!extractionReady && Math.abs(py - (WORLD_OBJECT_SPECS.radio.y || 0)) < 2.2 && Math.hypot(px - WORLD_OBJECT_SPECS.radio.x, pz - WORLD_OBJECT_SPECS.radio.z) <= 3.1) {
     if (!generatorActive) {
       return { kind: 'radio', text: 'ENERGIA DESLIGADA (SETOR C)', cls: 'locked' };
     }
     return { kind: 'radio', text: `[${ik}] ACIONAR RÁDIO DE SOCORRO`, cls: 'loot' };
   }
 
-  // Extraction Raft
-  if (Math.hypot(px - WORLD_OBJECT_SPECS.raft.x, pz - WORLD_OBJECT_SPECS.raft.z) <= 3.2) {
+  // Extraction Helicopter on Bow Helipad
+  if (Math.abs(py - (WORLD_OBJECT_SPECS.raft.y || 0)) < 2.2 && Math.hypot(px - WORLD_OBJECT_SPECS.raft.x, pz - WORLD_OBJECT_SPECS.raft.z) <= 4.0) {
     return {
       kind: 'raft',
-      text: extractionReady ? `[${ik}] EXTRAIR (FINALIZAR MISSÃO)` : 'BALSA BLOQUEADA (ACIONE A PONTE)',
+      text: extractionReady ? `[${ik}] EXTRAIR (HELICÓPTERO)` : 'EXTRAÇÃO BLOQUEADA (ACIONE O RÁDIO)',
       cls: extractionReady ? 'loot' : 'locked',
     };
   }
@@ -1643,6 +1743,12 @@ function triggerInteract() {
     }
   }
 
+  if (it.kind === 'door_toggle') {
+    const nowOpen = shipMap.toggleDoor(it.doorId);
+    audio.playDoor(nowOpen);
+    return;
+  }
+
   if (it.kind === 'door_engine') {
     if (inventory.has('maint_card')) {
       shipMap.unlockDoor('door_engine');
@@ -1713,7 +1819,7 @@ function triggerInteract() {
     bossDefeatedNotified = false;
     shipMap.setExtractionBeacon(true);
     enemyManager.spawnExtractionAmbush();
-    enemyManager.spawnBoss?.(0, -142);
+    enemyManager.spawnBoss?.(0, 4.2, -52);
     audio.playAlarm();
     audio.playRadioStatic(0.7);
     ui.showFeedback('SOCORRO ACIONADO! CORRA PARA A PROA!', 'finish', 2800);
@@ -1752,7 +1858,7 @@ function computeSectorStatus() {
     const visited = visitedSectors.has(id);
     let remainingCount = 0;
     for (const p of pickups) {
-      if (!p.collected && getSectorAt(p.x, p.z) === id) {
+      if (!p.collected && getSectorAt(p.x, p.z, p.y || 0) === id) {
         remainingCount += 1;
       }
     }
@@ -1824,6 +1930,7 @@ function animate(now) {
   if (paused || ui.isMapOpen()) {
     audio.stopTension?.();
     if (ui.isMapOpen()) {
+      ui.syncMapFloorTabs?.(getFloorLevel(playerGroup.position.y));
       shipMap.drawFullMap(
         ui.el.fullMap,
         playerGroup.position,
@@ -1834,7 +1941,8 @@ function animate(now) {
         shipTime,
         visitedSectors,
         computeSectorStatus(),
-        lastObjectiveTarget
+        lastObjectiveTarget,
+        ui.getMapViewFloor ? ui.getMapViewFloor() : null
       );
     }
     renderer.render(scene, camera);
@@ -2050,10 +2158,12 @@ function animate(now) {
     }
   }
 
-  // Sector & indoor detection
-  currentSector = getSectorAt(playerGroup.position.x, playerGroup.position.z);
+  // Sector, floor & indoor detection
+  const targetFloorY = shipMap.getFloorHeight(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
+  playerGroup.position.y = THREE.MathUtils.lerp(playerGroup.position.y, targetFloorY, Math.min(1, dt * 18));
+  currentSector = getSectorAt(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
   visitedSectors.add(currentSector);
-  isIndoors = isIndoorsAt(playerGroup.position.x, playerGroup.position.z);
+  isIndoors = isIndoorsAt(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
   rainActive = !isIndoors;
 
   // Ship roll/pitch
@@ -2066,12 +2176,7 @@ function animate(now) {
     : 0;
   shipRollDeg = Number(THREE.MathUtils.radToDeg(rollRad).toFixed(2));
 
-  // Weather & audio environment
-  fog.density = THREE.MathUtils.lerp(
-    fog.density,
-    isIndoors ? 0.015 : graphicsSettings.quality === 'low' ? 0.02 : 0.024,
-    Math.min(1, dt * 3)
-  );
+  // Weather & audio environment (fog controlled solely by shipMap.update)
   shipMap.update(dt, shipTime, isIndoors, graphicsSettings.quality, () => audio.playThunder());
   audio.updateEnvironment(isIndoors, generatorActive);
 
@@ -2090,12 +2195,12 @@ function animate(now) {
   const distBack = isAiming ? 2.15 : 4.25;
   const pivotH = isAiming ? 1.62 : 1.78;
 
-  tmpCamPivot.set(playerGroup.position.x, pivotH, playerGroup.position.z);
+  tmpCamPivot.set(playerGroup.position.x, playerGroup.position.y + pivotH, playerGroup.position.z);
   tmpCamRight.set(cosY, 0, -sinY);
   tmpCamDesired.copy(tmpCamPivot)
     .addScaledVector(tmpCamRight, shoulderRight)
     .add(new THREE.Vector3(sinY * distBack * Math.cos(totalPitch), Math.sin(totalPitch) * distBack + 0.12, cosY * distBack * Math.cos(totalPitch)));
-  tmpCamDesired.y = Math.max(0.45, tmpCamDesired.y);
+  tmpCamDesired.y = Math.max(playerGroup.position.y + 0.4, tmpCamDesired.y);
 
   tmpCamRayDir.subVectors(tmpCamDesired, tmpCamPivot);
   const desiredDist = tmpCamRayDir.length();
@@ -2145,8 +2250,14 @@ function animate(now) {
   // Hide player body meshes if camera pulls closer than 0.75m (keeps flashlight visible!)
   playerMeshHidden = camera.position.distanceTo(tmpCamPivot) < CAM_HIDE_PLAYER_DIST;
   for (let i = 0; i < playerBodyMeshes.length; i++) {
-    playerBodyMeshes[i].visible = !playerMeshHidden;
+    const m = playerBodyMeshes[i];
+    if (externalPlayerRoot && proceduralBodyMeshes.includes(m)) {
+      m.visible = false;
+    } else {
+      m.visible = !playerMeshHidden;
+    }
   }
+  if (externalPlayerRoot) externalPlayerRoot.visible = !playerMeshHidden;
 
   // Weapon muzzle direction, crosshair alignment & convergent laser
   if (isAiming && !gameOver && !missionComplete) {
@@ -2164,7 +2275,7 @@ function animate(now) {
       playerGroup.rotation.y += diff * Math.min(1, dt * 24);
     }
     const targetArmPitch = THREE.MathUtils.clamp(
-      Math.atan2(aim.point.y - 1.44, Math.max(0.5, horizDist)),
+      Math.atan2(aim.point.y - (playerGroup.position.y + 1.42), Math.max(0.5, horizDist)),
       -0.88,
       0.75
     );
@@ -2234,6 +2345,7 @@ function animate(now) {
     shipMap.resolveHorizontalCollision(playerGroup.position, PLAYER_RADIUS);
     playerGroup.position.z += dodgeDirZ * dashSpeed * dt;
     shipMap.resolveHorizontalCollision(playerGroup.position, PLAYER_RADIUS);
+    playerGroup.position.y = shipMap.getFloorHeight(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
   }
 
   // Subtle low-HP heartbeat / breathing / distant echoes / tension music
@@ -2268,7 +2380,7 @@ function animate(now) {
 
   // Solitary radio intro sequence (auto-advances or cuts with squelch when player leaves start zone)
   if (radioIntroActive && started && !paused && !introActive && !gameOver && !missionComplete) {
-    if (Math.hypot(playerGroup.position.x, playerGroup.position.z - 48) > 26) {
+    if (Math.hypot(playerGroup.position.x, playerGroup.position.z - 26) > 10.5) {
       stopRadioIntro(true);
     } else {
       radioIntroTimer -= dt;
@@ -2321,15 +2433,20 @@ function animate(now) {
 // ---------------------------------------------------------------------------
 // Read-only Debug Hook for Automated QA (+ optional ?qa=1 helpers)
 // ---------------------------------------------------------------------------
-function qaTeleportTo(x, z) {
-  playerGroup.position.set(Number(x), 0, Number(z));
+function qaTeleportTo(x, z, y = null) {
+  const nx = Number(x);
+  const nz = Number(z);
+  const ty = y !== null && y !== undefined ? Number(y) : shipMap.getFloorHeight(nx, nz, null);
+  playerGroup.position.set(nx, ty, nz);
   shipMap.resolveHorizontalCollision(playerGroup.position, PLAYER_RADIUS);
-  currentSector = getSectorAt(playerGroup.position.x, playerGroup.position.z);
+  currentSector = getSectorAt(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
   visitedSectors.add(currentSector);
   return {
     x: Number(playerGroup.position.x.toFixed(3)),
+    y: Number(playerGroup.position.y.toFixed(3)),
     z: Number(playerGroup.position.z.toFixed(3)),
     sector: currentSector,
+    floor: getFloorLevel(playerGroup.position.y),
   };
 }
 
@@ -2337,7 +2454,7 @@ function qaTeleportToSector(letter) {
   const key = String(letter || '').toUpperCase();
   const coords = SECTOR_TELEPORT_COORDS[key];
   if (!coords) return null;
-  return qaTeleportTo(coords.x, coords.z);
+  return qaTeleportTo(coords.x, coords.z, coords.y ?? null);
 }
 
 function qaSetGodMode(enabled) {
@@ -2361,6 +2478,7 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       objectiveTarget: lastObjectiveTarget ? { x: lastObjectiveTarget.x, z: lastObjectiveTarget.z } : null,
       hitstopActive: hitstopTimer > 0,
       currentSector,
+      currentFloor: getFloorLevel(playerGroup.position.y),
       inventory: Array.from(inventory),
       doorsUnlocked: Object.fromEntries(
         Object.entries(shipMap.doors).map(([k, d]) => [k, !d.locked])

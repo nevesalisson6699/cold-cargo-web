@@ -1,7 +1,7 @@
 // UI & Modal Manager: Start Menu, Pause, Remappable Controls, Audio/Graphics Settings,
 // Inventory, Safe Keypad, Fuse Panel, HUD, Game Over, Mission Complete & Local Records
 
-import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js';
+import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=6';
 
 const GFX_STORAGE_KEY = 'cold_cargo_gfx_v1';
 const CONTROLS_STORAGE_KEY = 'cold_cargo_controls_v1';
@@ -293,6 +293,34 @@ export function createUI({
   const elMapModal = document.getElementById('map-modal');
   const elFullMapObjective = document.getElementById('full-map-objective');
   const elFullMap = document.getElementById('full-map');
+  const elMapFloorBtns = Array.from(document.querySelectorAll('#map-floor-tabs .map-floor-btn'));
+  let mapViewFloor = 0;
+  let mapPlayerFloor = 0;
+
+  function syncMapFloorTabs(actualFloor = mapPlayerFloor) {
+    mapPlayerFloor = actualFloor;
+    for (const btn of elMapFloorBtns) {
+      const fl = Number(btn.dataset.floor);
+      btn.classList.toggle('active', fl === mapViewFloor);
+      btn.classList.toggle('current', fl === mapPlayerFloor);
+    }
+  }
+
+  for (const btn of elMapFloorBtns) {
+    btn.addEventListener('click', () => {
+      mapViewFloor = Number(btn.dataset.floor);
+      syncMapFloorTabs(mapPlayerFloor);
+    });
+  }
+
+  function getMapViewFloor() {
+    return mapViewFloor;
+  }
+
+  function setMapViewFloor(floor) {
+    mapViewFloor = Math.max(0, Math.min(2, Number(floor) || 0));
+    syncMapFloorTabs(mapPlayerFloor);
+  }
 
   const elNoteReaderModal = document.getElementById('note-reader-modal');
   const elNoteReaderTitle = document.getElementById('note-reader-title');
@@ -1091,6 +1119,9 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     closeInventory,
     openMap,
     closeMap,
+    getMapViewFloor,
+    setMapViewFloor,
+    syncMapFloorTabs,
     openNoteReader,
     closeNoteReader,
     showIntro,

@@ -335,8 +335,85 @@ export function createTexturePack(THREE) {
     };
   }
 
+  function buildWireMesh() {
+    const S = 128;
+    const col = makeCanvas(S);
+    col.ctx.clearRect(0, 0, S, S);
+    col.ctx.strokeStyle = 'rgba(150, 168, 186, 0.85)';
+    col.ctx.lineWidth = 3;
+    for (let i = -S; i < S * 2; i += 24) {
+      col.ctx.beginPath();
+      col.ctx.moveTo(i, 0);
+      col.ctx.lineTo(i + S, S);
+      col.ctx.stroke();
+      col.ctx.beginPath();
+      col.ctx.moveTo(i + S, 0);
+      col.ctx.lineTo(i, S);
+      col.ctx.stroke();
+    }
+    col.ctx.strokeStyle = 'rgba(92, 108, 124, 0.95)';
+    col.ctx.lineWidth = 8;
+    col.ctx.strokeRect(0, 0, S, S);
+    return { map: finalize(col.canvas, { srgb: true }) };
+  }
+
+  function buildRustWall() {
+    const S = 256;
+    const col = makeCanvas(S);
+    const bmp = makeCanvas(S);
+    const rgh = makeCanvas(S);
+    col.ctx.fillStyle = '#384148';
+    col.ctx.fillRect(0, 0, S, S);
+    bmp.ctx.fillStyle = '#808080';
+    bmp.ctx.fillRect(0, 0, S, S);
+    rgh.ctx.fillStyle = '#c8c8c8';
+    rgh.ctx.fillRect(0, 0, S, S);
+
+    // Rust & damp seepage stains along lower & top edges
+    for (let i = 0; i < 65; i++) {
+      const x = Math.floor(hash(i * 3.3) * S);
+      const w = 6 + Math.floor(hash(i * 5.9) * 20);
+      const h = 30 + Math.floor(hash(i * 7.1) * 140);
+      const fromTop = hash(i * 11.3) > 0.55;
+      const y = fromTop ? 0 : S - h;
+      const g = col.ctx.createLinearGradient(0, fromTop ? 0 : S, 0, fromTop ? h : S - h);
+      g.addColorStop(0, hash(i * 2.1) > 0.35 ? 'rgba(92, 46, 26, 0.55)' : 'rgba(20, 28, 30, 0.5)');
+      g.addColorStop(1, 'rgba(60, 36, 24, 0)');
+      col.ctx.fillStyle = g;
+      col.ctx.fillRect(x, y, w, h);
+    }
+    // Panel seams & rivets
+    for (const pos of [0, 128]) {
+      col.ctx.fillStyle = '#1b2024';
+      col.ctx.fillRect(pos, 0, 4, S);
+      col.ctx.fillRect(0, pos, S, 4);
+      bmp.ctx.fillStyle = '#2e2e2e';
+      bmp.ctx.fillRect(pos, 0, 4, S);
+      bmp.ctx.fillRect(0, pos, S, 4);
+    }
+    for (const base of [0, 128]) {
+      for (let t = 16; t < S; t += 28) {
+        for (const [rx, ry] of [[base + 10, t], [base + 118, t]]) {
+          col.ctx.fillStyle = '#55606a';
+          col.ctx.fillRect(rx - 2, ry - 2, 4, 4);
+          bmp.ctx.fillStyle = '#dcdcdc';
+          bmp.ctx.fillRect(rx - 2, ry - 2, 4, 4);
+          rgh.ctx.fillStyle = '#686868';
+          rgh.ctx.fillRect(rx - 2, ry - 2, 4, 4);
+        }
+      }
+    }
+    return {
+      map: finalize(col.canvas, { srgb: true }),
+      bumpMap: finalize(bmp.canvas),
+      roughnessMap: finalize(rgh.canvas),
+    };
+  }
+
   return {
     metalWall: buildMetalWall(),
+    rustWall: buildRustWall(),
+    wireMesh: buildWireMesh(),
     deckFloor: buildDeckFloor(),
     interiorFloor: buildInteriorFloor(),
     container: buildContainer(),
@@ -633,12 +710,110 @@ export function createCharacterTexturePack(THREE) {
     };
   }
 
+  // 6. Cold Fear crimson-red padded flotation / life vest
+  function buildRedVest() {
+    const S = 256;
+    const col = makeCanvas(S);
+    const bmp = makeCanvas(S);
+    const rgh = makeCanvas(S);
+
+    col.ctx.fillStyle = '#9e2024';
+    col.ctx.fillRect(0, 0, S, S);
+    bmp.ctx.fillStyle = '#787878';
+    bmp.ctx.fillRect(0, 0, S, S);
+    rgh.ctx.fillStyle = '#9a9a9a';
+    rgh.ctx.fillRect(0, 0, S, S);
+
+    // Horizontal ribbed buoyancy baffles
+    for (let y = 0; y < S; y += 36) {
+      const g = col.ctx.createLinearGradient(0, y, 0, y + 36);
+      g.addColorStop(0, '#78161a');
+      g.addColorStop(0.5, '#c42d31');
+      g.addColorStop(1, '#6f1417');
+      col.ctx.fillStyle = g;
+      col.ctx.fillRect(0, y, S, 36);
+
+      const bg = bmp.ctx.createLinearGradient(0, y, 0, y + 36);
+      bg.addColorStop(0, '#383838');
+      bg.addColorStop(0.5, '#dedede');
+      bg.addColorStop(1, '#383838');
+      bmp.ctx.fillStyle = bg;
+      bmp.ctx.fillRect(0, y, S, 36);
+    }
+    // Dark nylon buckle straps & reflective strips
+    for (const sy of [66, 174]) {
+      col.ctx.fillStyle = '#1b1e23';
+      col.ctx.fillRect(0, sy, S, 18);
+      rgh.ctx.fillStyle = '#dcdcdc';
+      rgh.ctx.fillRect(0, sy, S, 18);
+      col.ctx.fillStyle = '#9aa6b2';
+      col.ctx.fillRect(108, sy + 2, 40, 14);
+      rgh.ctx.fillStyle = '#404040';
+      rgh.ctx.fillRect(108, sy + 2, 40, 14);
+    }
+    // Subtle weathering/salt wear
+    for (let i = 0; i < 36; i++) {
+      col.ctx.fillStyle = 'rgba(20, 12, 12, 0.16)';
+      col.ctx.fillRect(hash(i * 3.1) * S, hash(i * 6.3) * S, 8 + hash(i) * 18, 4 + hash(i + 5) * 10);
+    }
+    return {
+      map: finalize(col.canvas, { srgb: true }),
+      bumpMap: finalize(bmp.canvas),
+      roughnessMap: finalize(rgh.canvas),
+    };
+  }
+
+  // 7. Layered dirty-blond / dark-chestnut hair strands
+  function buildHair() {
+    const S = 256;
+    const col = makeCanvas(S);
+    const bmp = makeCanvas(S);
+    col.ctx.fillStyle = '#4a3826';
+    col.ctx.fillRect(0, 0, S, S);
+    bmp.ctx.fillStyle = '#808080';
+    bmp.ctx.fillRect(0, 0, S, S);
+    for (let i = 0; i < 190; i++) {
+      const x = hash(i * 1.9) * S;
+      const w = 1 + hash(i * 4.7) * 3;
+      const bright = hash(i * 8.3);
+      col.ctx.fillStyle = bright > 0.65 ? '#755a3b' : bright > 0.3 ? '#56412b' : '#2e2216';
+      col.ctx.fillRect(x, 0, w, S);
+      bmp.ctx.fillStyle = bright > 0.5 ? '#c4c4c4' : '#4a4a4a';
+      bmp.ctx.fillRect(x, 0, w, S);
+    }
+    return {
+      map: finalize(col.canvas, { srgb: true }),
+      bumpMap: finalize(bmp.canvas),
+    };
+  }
+
+  // 8. Soft natural skin texture (warm tone, slight subtle cheek/jaw shading)
+  function buildSkin() {
+    const S = 128;
+    const col = makeCanvas(S);
+    col.ctx.fillStyle = '#d8b092';
+    col.ctx.fillRect(0, 0, S, S);
+    for (let i = 0; i < 40; i++) {
+      const x = hash(i * 3.7) * S;
+      const y = hash(i * 7.1) * S;
+      const r = 6 + hash(i * 9.3) * 14;
+      col.ctx.fillStyle = hash(i) > 0.5 ? 'rgba(186, 132, 102, 0.08)' : 'rgba(240, 210, 185, 0.07)';
+      col.ctx.beginPath();
+      col.ctx.arc(x, y, r, 0, Math.PI * 2);
+      col.ctx.fill();
+    }
+    return { map: finalize(col.canvas, { srgb: true }) };
+  }
+
   cachedCharPack = {
     fabric: buildFabric(),
     kevlarArmor: buildKevlarArmor(),
     helmet: buildHelmet(),
     boots: buildBoots(),
     parasiteShell: buildParasiteShell(),
+    redVest: buildRedVest(),
+    hair: buildHair(),
+    skin: buildSkin(),
   };
   return cachedCharPack;
 }
