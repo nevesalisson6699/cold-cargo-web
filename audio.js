@@ -796,6 +796,12 @@ export class AudioEngine {
       const jitter = 0.94 + Math.random() * 0.12;
       if (weapon === 'knife') {
         this.playKnifeSlash(false);
+      } else if (weapon === 'bat') {
+        this.playBatSwing(false);
+      } else if (weapon === 'rifle') {
+        // Heavy automatic rifle: sharper crack + deeper body than SMG
+        this._noiseBurst({ dur: 0.07, freq: 1650 * tone * jitter, q: 0.9, gain: 0.26 + Math.random() * 0.05, bus });
+        this._thump({ f0: 195 * jitter, f1: 52, dur: 0.075, gain: 0.24 + Math.random() * 0.04, bus });
       } else if (weapon === 'shotgun') {
         // Layered shotgun: sub-bass punch + wide blast + tail + pump-action rack
         this._noiseBurst({ dur: 0.34, freq: 620 * tone, q: 0.45, gain: 0.56, bus });
@@ -862,6 +868,16 @@ export class AudioEngine {
         osc.start(now);
         osc.stop(now + 0.14);
       }
+    } catch {
+      // Ignore
+    }
+  }
+
+  playBatSwing(hit = false) {
+    try {
+      if (!this.ensure()) return;
+      this._noiseBurst({ dur: hit ? 0.09 : 0.16, freq: hit ? 900 : 1500, q: 1.2, gain: hit ? 0.22 : 0.12, type: 'lowpass' });
+      this._thump({ f0: hit ? 160 : 110, f1: 55, dur: hit ? 0.12 : 0.09, gain: hit ? 0.32 : 0.1 });
     } catch {
       // Ignore
     }

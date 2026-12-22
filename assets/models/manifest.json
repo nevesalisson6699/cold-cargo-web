@@ -1,5 +1,5 @@
 {
-  "version": "v16.4",
+  "version": "v16.5",
   "player": null,
   "playerFbx": "./assets/models/player/player.fbx",
   "playerTex": "./assets/textures/player/player.png",
@@ -18,10 +18,43 @@
   "defaultPath": "./assets/models/player.glb",
   "industrialProps": "./assets/models/industrial_props.glb",
   "enemies": {
-    "patroller": { "fbx": "./assets/models/enemies/Character_Monster_06.fbx", "tex": "./assets/textures/enemies/Character_Monster_06.png", "height": 1.85, "rigged": true },
-    "runner": { "fbx": "./assets/models/enemies/Character_Killer_09.fbx", "tex": "./assets/textures/enemies/Character_Killer_09.png", "height": 1.58, "rigged": true },
-    "brute": { "fbx": "./assets/models/enemies/Character_Monster_07.fbx", "tex": "./assets/textures/enemies/Character_Monster_07.png", "height": 2.25, "rigged": true },
-    "stalker": { "fbx": "./assets/models/enemies/Character_Killer_01.fbx", "tex": "./assets/textures/enemies/Character_Killer_01.png", "height": 1.85, "rigged": true },
-    "boss": { "fbx": "./assets/models/enemies/Character_Monster_08.fbx", "tex": "./assets/textures/enemies/Character_Monster_08.png", "height": 2.85, "rigged": true }
+    "patroller": {
+      "fbx": "./assets/models/enemies/Character_Monster_06.fbx",
+      "tex": "./assets/textures/enemies/Character_Monster_06.png",
+      "height": 1.85,
+      "rigged": true
+    },
+    "runner": {
+      "fbx": "./assets/models/enemies/Character_Killer_09.fbx",
+      "tex": "./assets/textures/enemies/Character_Killer_09.png",
+      "height": 1.58,
+      "rigged": true
+    },
+    "brute": {
+      "fbx": "./assets/models/enemies/Character_Monster_07.fbx",
+      "tex": "./assets/textures/enemies/Character_Monster_07.png",
+      "height": 2.25,
+      "rigged": true
+    },
+    "stalker": {
+      "fbx": "./assets/models/enemies/Character_Killer_01.fbx",
+      "tex": "./assets/textures/enemies/Character_Killer_01.png",
+      "height": 1.85,
+      "rigged": true
+    },
+    "boss": {
+      "fbx": "./assets/models/enemies/Character_Monster_08.fbx",
+      "tex": "./assets/textures/enemies/Character_Monster_08.png",
+      "height": 2.85,
+      "rigged": true
+    }
+  },
+  "weapons": {
+    "knife": null,
+    "bat": null,
+    "pistol": "./assets/models/weapons/pistol.glb",
+    "shotgun": "./assets/models/weapons/shotgun.glb",
+    "smg": "./assets/models/weapons/smg.glb",
+    "rifle": "./assets/models/weapons/rifle.glb"
   }
 }

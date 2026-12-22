@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=13';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=13';
-import { createCharacterTexturePack } from './textures.js?v=13';
+import { AudioEngine } from './audio.js?v=14';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=14';
+import { createCharacterTexturePack } from './textures.js?v=14';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=13';
-import { createEnemyManager } from './enemies.js?v=13';
-import { createGamepadManager } from './gamepad.js?v=13';
+} from './puzzles.js?v=14';
+import { createEnemyManager } from './enemies.js?v=14';
+import { createGamepadManager } from './gamepad.js?v=14';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=13';
+} from './ui.js?v=14';
 
-const APP_VERSION = '16.4';
-const APP_BUILD = 13;
-console.log('[COLD CARGO] v16.4 — Suporte a Controle / Gamepad');
+const APP_VERSION = '16.5';
+const APP_BUILD = 14;
+console.log('[COLD CARGO] v16.5 — Arsenal de 6 armas e fix arma na mao');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -44,23 +44,29 @@ const INITIAL_RESERVE_AMMO = 24;
 const RELOAD_TIME = 1.1;
 
 // Fase 8: arsenal. `mag` = tamanho do carregador; faca não usa munição.
-const WEAPON_ORDER = ['knife', 'pistol', 'shotgun', 'smg'];
+const WEAPON_ORDER = ['knife', 'pistol', 'shotgun', 'smg', 'bat', 'rifle'];
 const WEAPONS = {
   knife: { id: 'knife', slot: 1, name: 'FACA', melee: true, range: 2.2, cooldown: 0.5, dmgMult: 0.4, muzzleZ: -0.34 },
+  bat: { id: 'bat', slot: 5, name: 'BASTÃO', melee: true, range: 2.4, cooldown: 0.65, dmgMult: 0.55, muzzleZ: -0.34 },
   pistol: {
     id: 'pistol', slot: 2, name: 'PISTOLA', mag: MAX_AMMO, reload: RELOAD_TIME, cooldown: 0.22, dmgMult: 1,
     pellets: 1, spread: 0, range: 70, recoil: 0.036, recoilMax: 0.14, auto: false, flash: 0.055, flashLight: 10,
-    muzzleZ: -0.34, startReload: 0,
+    muzzleZ: -0.26, startReload: 0,
   },
   shotgun: {
     id: 'shotgun', slot: 3, name: 'SHOTGUN', mag: 6, reload: 1.8, cooldown: 0.95, dmgMult: 0.6,
     pellets: 8, spread: 0.075, range: 14, recoil: 0.1, recoilMax: 0.16, auto: false, flash: 0.09, flashLight: 16,
-    muzzleZ: -0.68, startReserve: 12,
+    muzzleZ: -0.82, startReserve: 12,
   },
   smg: {
     id: 'smg', slot: 4, name: 'SMG', mag: 30, reload: 1.6, cooldown: 0.075, dmgMult: 0.4,
     pellets: 1, spread: 0.014, range: 55, recoil: 0.045, recoilMax: 0.24, auto: true, flash: 0.04, flashLight: 8,
-    muzzleZ: -0.52, startReserve: 60,
+    muzzleZ: -0.46, startReserve: 60,
+  },
+  rifle: {
+    id: 'rifle', slot: 6, name: 'METRALHADORA', mag: 30, reload: 1.9, cooldown: 0.095, dmgMult: 0.62,
+    pellets: 1, spread: 0.011, range: 85, recoil: 0.05, recoilMax: 0.26, auto: true, flash: 0.05, flashLight: 11,
+    muzzleZ: -0.8, startReserve: 30,
   },
 };
 const PLAYER_MAX_HP = 100;
@@ -343,6 +349,7 @@ const PLAYER_BONE_PATTERNS = {
   leftForeArm: /leftforearm$/i,
   rightArm: /rightarm$/i,
   rightForeArm: /rightforearm$/i,
+  rightHand: /righthand$/i,
 };
 
 function buildPlayerRig(clone) {
@@ -490,6 +497,7 @@ function loadPlayerRiggedFbx() {
         playerGroup.add(clone);
         playerRig = buildPlayerRig(clone);
         applyPlayerIdlePose(playerRig);
+        attachWeaponToRig(playerRig);
         for (const m of proceduralBodyMeshes) m.visible = false;
         initPlayerMixerAndClips();
       })
@@ -694,12 +702,29 @@ const steelBrightMat = new THREE.MeshStandardMaterial({ color: 0x7a8796, roughne
 const woodMat = new THREE.MeshStandardMaterial({ color: 0x5b3a21, roughness: 0.78 });
 const gripMat = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.85, metalness: 0.15 });
 const sightDotMat = new THREE.MeshBasicMaterial({ color: 0x38d964 });
+// Per-weapon local calibration inside weaponGroup (grip at origin, barrel along -Z)
+const WEAPON_MOUNTS = {
+  knife: { pos: [0, 0, 0], rot: [0, 0, 0] },
+  pistol: { pos: [0, 0.01, 0], rot: [0, 0, 0] },
+  shotgun: { pos: [0, 0.0, 0.02], rot: [0, 0, 0] },
+  smg: { pos: [0, 0.0, 0.02], rot: [0, 0, 0] },
+  bat: { pos: [0, 0, -0.02], rot: [0, 0, 0] },
+  rifle: { pos: [0, 0.0, 0.02], rot: [0, 0, 0] },
+};
+const WEAPON_GLB_PATHS = {
+  pistol: './assets/models/weapons/pistol.glb',
+  shotgun: './assets/models/weapons/shotgun.glb',
+  smg: './assets/models/weapons/smg.glb',
+  rifle: './assets/models/weapons/rifle.glb',
+};
+const WEAPON_GLB_LENGTH = { pistol: 0.27, shotgun: 0.88, smg: 0.5, rifle: 0.86 };
 const weaponModels = {};
-for (const id of ['knife', 'pistol', 'shotgun', 'smg']) {
+for (const id of WEAPON_ORDER) {
   weaponModels[id] = new THREE.Group();
   weaponModels[id].visible = id === 'pistol';
   weaponGroup.add(weaponModels[id]);
 }
+let weaponAttachedToHand = false;
 // Pistola: slide polido, corpo fosco, cano, empunhadura, guarda-mato e mira
 addPlayerMesh(weaponModels.pistol, new THREE.BoxGeometry(0.08, 0.07, 0.34), steelBrightMat, 0, 0.025, -0.14, false);
 addPlayerMesh(weaponModels.pistol, new THREE.BoxGeometry(0.076, 0.05, 0.3), gunMat, 0, -0.02, -0.12, false);
@@ -714,20 +739,33 @@ addPlayerMesh(weaponModels.knife, new THREE.BoxGeometry(0.055, 0.085, 0.022), st
 addPlayerMesh(weaponModels.knife, new THREE.BoxGeometry(0.044, 0.058, 0.125), woodMat, 0, 0, 0.0, false);
 addPlayerMesh(weaponModels.knife, new THREE.BoxGeometry(0.048, 0.062, 0.022), steelBrightMat, 0, 0, 0.072, false);
 // Shotgun: receptor, cano + tubo de munição, guarda-mão e coronha de madeira, massa de mira
-addPlayerMesh(weaponModels.shotgun, new THREE.CylinderGeometry(0.024, 0.024, 0.72, 8), steelBrightMat, 0, 0.025, -0.34).rotation.x = Math.PI / 2;
-addPlayerMesh(weaponModels.shotgun, new THREE.CylinderGeometry(0.02, 0.02, 0.56, 8), gunMat, 0, -0.022, -0.27).rotation.x = Math.PI / 2;
-addPlayerMesh(weaponModels.shotgun, new THREE.BoxGeometry(0.082, 0.075, 0.22), woodMat, 0, -0.036, -0.25);
-addPlayerMesh(weaponModels.shotgun, new THREE.BoxGeometry(0.082, 0.115, 0.22), gunMat, 0, 0, -0.02);
-addPlayerMesh(weaponModels.shotgun, new THREE.BoxGeometry(0.062, 0.11, 0.28), woodMat, 0, -0.035, 0.21).rotation.x = -0.08;
-addPlayerMesh(weaponModels.shotgun, new THREE.SphereGeometry(0.015, 6, 6), sightDotMat, 0, 0.056, -0.66);
+addPlayerMesh(weaponModels.shotgun, new THREE.CylinderGeometry(0.024, 0.024, 0.72, 8), steelBrightMat, 0, 0.025, -0.34, false).rotation.x = Math.PI / 2;
+addPlayerMesh(weaponModels.shotgun, new THREE.CylinderGeometry(0.02, 0.02, 0.56, 8), gunMat, 0, -0.022, -0.27, false).rotation.x = Math.PI / 2;
+addPlayerMesh(weaponModels.shotgun, new THREE.BoxGeometry(0.082, 0.075, 0.22), woodMat, 0, -0.036, -0.25, false);
+addPlayerMesh(weaponModels.shotgun, new THREE.BoxGeometry(0.082, 0.115, 0.22), gunMat, 0, 0, -0.02, false);
+addPlayerMesh(weaponModels.shotgun, new THREE.BoxGeometry(0.062, 0.11, 0.28), woodMat, 0, -0.035, 0.21, false).rotation.x = -0.08;
+addPlayerMesh(weaponModels.shotgun, new THREE.SphereGeometry(0.015, 6, 6), sightDotMat, 0, 0.056, -0.66, false);
 // SMG: receptor compacto, protetor de cano, carregador longo, coronha dobrável e trilho/mira
-addPlayerMesh(weaponModels.smg, new THREE.BoxGeometry(0.082, 0.115, 0.42), gunMat, 0, 0, -0.14);
-addPlayerMesh(weaponModels.smg, new THREE.BoxGeometry(0.055, 0.028, 0.26), steelBrightMat, 0, 0.068, -0.14);
-addPlayerMesh(weaponModels.smg, new THREE.BoxGeometry(0.018, 0.02, 0.022), sightDotMat, 0, 0.09, -0.24);
-addPlayerMesh(weaponModels.smg, new THREE.CylinderGeometry(0.026, 0.026, 0.18, 8), steelBrightMat, 0, 0.012, -0.43).rotation.x = Math.PI / 2;
-addPlayerMesh(weaponModels.smg, new THREE.BoxGeometry(0.048, 0.25, 0.068), gripMat, 0, -0.16, -0.11).rotation.x = 0.08;
-addPlayerMesh(weaponModels.smg, new THREE.BoxGeometry(0.058, 0.14, 0.072), gripMat, 0, -0.105, 0.045);
-addPlayerMesh(weaponModels.smg, new THREE.BoxGeometry(0.03, 0.03, 0.2), steelBrightMat, 0, 0.025, 0.16);
+addPlayerMesh(weaponModels.smg, new THREE.BoxGeometry(0.082, 0.115, 0.42), gunMat, 0, 0, -0.14, false);
+addPlayerMesh(weaponModels.smg, new THREE.BoxGeometry(0.055, 0.028, 0.26), steelBrightMat, 0, 0.068, -0.14, false);
+addPlayerMesh(weaponModels.smg, new THREE.BoxGeometry(0.018, 0.02, 0.022), sightDotMat, 0, 0.09, -0.24, false);
+addPlayerMesh(weaponModels.smg, new THREE.CylinderGeometry(0.026, 0.026, 0.18, 8), steelBrightMat, 0, 0.012, -0.43, false).rotation.x = Math.PI / 2;
+addPlayerMesh(weaponModels.smg, new THREE.BoxGeometry(0.048, 0.25, 0.068), gripMat, 0, -0.16, -0.11, false).rotation.x = 0.08;
+addPlayerMesh(weaponModels.smg, new THREE.BoxGeometry(0.058, 0.14, 0.072), gripMat, 0, -0.105, 0.045, false);
+addPlayerMesh(weaponModels.smg, new THREE.BoxGeometry(0.03, 0.03, 0.2), steelBrightMat, 0, 0.025, 0.16, false);
+// Bastão: madeira com ponteira e fita metálica (fallback procedural; não há melee no pacote)
+addPlayerMesh(weaponModels.bat, new THREE.CylinderGeometry(0.032, 0.021, 0.6, 8), woodMat, 0, 0, -0.22, false).rotation.x = Math.PI / 2;
+addPlayerMesh(weaponModels.bat, new THREE.SphereGeometry(0.036, 8, 8), woodMat, 0, 0, -0.52, false);
+addPlayerMesh(weaponModels.bat, new THREE.CylinderGeometry(0.024, 0.024, 0.08, 8), steelBrightMat, 0, 0, -0.58, false).rotation.x = Math.PI / 2;
+addPlayerMesh(weaponModels.bat, new THREE.CylinderGeometry(0.025, 0.025, 0.12, 8), gripMat, 0, 0, 0.02, false).rotation.x = Math.PI / 2;
+// Rifle (metralhadora): receptor, cano, guarda-mão, coronha, carregador e mira (fallback procedural)
+addPlayerMesh(weaponModels.rifle, new THREE.BoxGeometry(0.07, 0.1, 0.44), gunMat, 0, 0, -0.12, false);
+addPlayerMesh(weaponModels.rifle, new THREE.CylinderGeometry(0.016, 0.016, 0.42, 8), steelBrightMat, 0, 0.02, -0.5, false).rotation.x = Math.PI / 2;
+addPlayerMesh(weaponModels.rifle, new THREE.BoxGeometry(0.06, 0.075, 0.3), gripMat, 0, -0.005, -0.36, false);
+addPlayerMesh(weaponModels.rifle, new THREE.BoxGeometry(0.055, 0.12, 0.22), gripMat, 0, -0.01, 0.2, false);
+addPlayerMesh(weaponModels.rifle, new THREE.BoxGeometry(0.045, 0.2, 0.07), gripMat, 0, -0.14, -0.1, false).rotation.x = 0.12;
+addPlayerMesh(weaponModels.rifle, new THREE.BoxGeometry(0.02, 0.025, 0.4), steelBrightMat, 0, 0.062, -0.2, false);
+addPlayerMesh(weaponModels.rifle, new THREE.BoxGeometry(0.018, 0.02, 0.022), sightDotMat, 0, 0.085, -0.36, false);
 
 const muzzlePoint = new THREE.Object3D();
 muzzlePoint.position.set(0, 0.02, -0.34);
@@ -761,6 +799,128 @@ const laserDot = new THREE.Mesh(
 );
 laserDot.visible = false;
 scene.add(laserDot);
+
+// Attach the weapon group directly to the right-hand bone so it never leaves the hand
+// during walk, run, aim, dodge or reload. Falls back to the procedural arm pivot.
+function attachWeaponToRig(rig) {
+  if (!rig || !rig.hasBones || !rig.rightHand) return;
+  const hand = rig.rightHand.bone;
+  // Calibrate in aim pose so the weapon points forward (-Z) in player space
+  const drop = rig.armDrop;
+  setPlayerBoneOffsets(rig.rightArm, 1.48, 0, -drop);
+  setPlayerBoneOffsets(rig.rightForeArm, 0.18, 0, 0);
+  playerGroup.updateMatrixWorld(true);
+  const worldQ = hand.getWorldQuaternion(new THREE.Quaternion());
+  const pgQInv = playerGroup.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const handQ = pgQInv.clone().multiply(worldQ);
+  const handQInv = handQ.clone().invert();
+  const desiredQ = new THREE.Quaternion();
+  const localQ = handQInv.clone().multiply(desiredQ);
+  const localPos = new THREE.Vector3(0, 0.02, -0.03).applyQuaternion(handQInv);
+  if (weaponGroup.parent) weaponGroup.parent.remove(weaponGroup);
+  weaponGroup.position.copy(localPos);
+  weaponGroup.quaternion.copy(localQ);
+  weaponGroup.scale.setScalar(1);
+  hand.add(weaponGroup);
+  weaponAttachedToHand = true;
+  applyWeaponModel();
+}
+
+// Mount a loaded GLB gun: align grip socket to origin and muzzle socket to -Z, matte finish
+function mountWeaponGlb(id, srcScene) {
+  const target = weaponModels[id];
+  if (!target) return;
+  const holder = new THREE.Group();
+  holder.add(srcScene);
+  srcScene.updateMatrixWorld(true);
+  let gripNode = null;
+  let muzzleNode = null;
+  srcScene.traverse((n) => {
+    if (/socket_grip/i.test(n.name)) gripNode = n;
+    else if (/socket_muzzle/i.test(n.name)) muzzleNode = n;
+  });
+  const pGrip = new THREE.Vector3();
+  const pMuzzle = new THREE.Vector3();
+  if (gripNode && muzzleNode) {
+    gripNode.getWorldPosition(pGrip);
+    muzzleNode.getWorldPosition(pMuzzle);
+  } else {
+    const box = new THREE.Box3().setFromObject(srcScene);
+    const c = box.getCenter(new THREE.Vector3());
+    pGrip.set(c.x, c.y, box.max.z);
+    pMuzzle.set(c.x, c.y, box.min.z);
+  }
+  const dir = pMuzzle.clone().sub(pGrip);
+  let dist = dir.length();
+  if (dist < 1e-4) {
+    dir.set(0, 0, -1);
+    dist = 1;
+  } else {
+    dir.normalize();
+  }
+  const q = new THREE.Quaternion().setFromUnitVectors(dir, new THREE.Vector3(0, 0, -1));
+  const s = (WEAPON_GLB_LENGTH[id] || 0.5) / dist;
+  const inner = new THREE.Group();
+  inner.add(srcScene);
+  inner.quaternion.copy(q);
+  inner.scale.setScalar(s);
+  inner.position.copy(pGrip.clone().applyQuaternion(q).multiplyScalar(s).negate());
+  holder.add(inner);
+  srcScene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = false;
+    o.receiveShadow = true;
+    o.frustumCulled = false;
+    const old = o.material;
+    const map = old && old.map ? old.map : null;
+    if (map && THREE.SRGBColorSpace) map.colorSpace = THREE.SRGBColorSpace;
+    o.material = new THREE.MeshStandardMaterial({
+      map,
+      color: map ? 0xffffff : old && old.color ? old.color.getHex() : 0x8a8f96,
+      roughness: 0.82,
+      metalness: 0.22,
+      emissive: 0x000000,
+    });
+  });
+  // Hide procedural fallback geometry once the GLB model is mounted
+  for (const child of target.children) child.visible = false;
+  target.add(holder);
+}
+
+function loadWeaponModels() {
+  try {
+    const loader = new GLTFLoader();
+    const loadOne = (id, path) => {
+      if (!path) return;
+      loader.load(
+        `${path}?v=14`,
+        (gltf) => {
+          try {
+            mountWeaponGlb(id, gltf.scene);
+          } catch {
+            // Keep procedural fallback
+          }
+        },
+        undefined,
+        () => {
+          // Keep procedural fallback
+        }
+      );
+    };
+    fetch('./assets/models/manifest.json?v=14')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((manifest) => {
+        const paths = manifest?.weapons || {};
+        for (const id of Object.keys(WEAPON_GLB_PATHS)) loadOne(id, paths[id] || WEAPON_GLB_PATHS[id]);
+      })
+      .catch(() => {
+        for (const id of Object.keys(WEAPON_GLB_PATHS)) loadOne(id, WEAPON_GLB_PATHS[id]);
+      });
+  } catch {
+    // Keep procedural fallback
+  }
+}
+loadWeaponModels();
 
 const tracers = [];
 const sparks = [];
@@ -845,7 +1005,7 @@ function buildPickups() {
         emissive: spec.color,
         emissiveIntensity: 0.18,
       });
-      const longGun = spec.weaponId === 'shotgun';
+      const longGun = spec.weaponId === 'shotgun' || spec.weaponId === 'rifle';
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, longGun ? 0.42 : 0.44), gunMat);
       body.position.y = 0.52;
       group.add(body);
@@ -1056,11 +1216,12 @@ let staminaExhausted = false;
 let ammo = MAX_AMMO;
 let reserveAmmo = INITIAL_RESERVE_AMMO;
 let weapon = 'pistol';
-const ownedWeapons = new Set(['knife', 'pistol']);
+const ownedWeapons = new Set(['knife', 'bat', 'pistol']);
 const weaponAmmo = {
   pistol: { mag: MAX_AMMO, reserve: INITIAL_RESERVE_AMMO },
   shotgun: { mag: 0, reserve: 0 },
   smg: { mag: 0, reserve: 0 },
+  rifle: { mag: 0, reserve: 0 },
 };
 let reloadTotal = RELOAD_TIME;
 let leftHeld = false;
@@ -1276,7 +1437,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v16.3',
+    version: 'v16.5',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -1379,13 +1540,14 @@ function loadGameFromSlot(slotId) {
   // Weapons & ammo
   ownedWeapons.clear();
   ownedWeapons.add('knife');
+  ownedWeapons.add('bat');
   ownedWeapons.add('pistol');
   if (Array.isArray(data.weapons?.owned)) {
     for (const wid of data.weapons.owned) {
       if (WEAPONS[wid]) ownedWeapons.add(wid);
     }
   }
-  for (const wid of ['pistol', 'shotgun', 'smg']) {
+  for (const wid of ['pistol', 'shotgun', 'smg', 'rifle']) {
     const wa = data.weapons?.weaponAmmo?.[wid];
     if (wa && Number.isFinite(wa.mag) && Number.isFinite(wa.reserve)) {
       weaponAmmo[wid] = {
@@ -2001,7 +2163,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  const weaponSlotKeys = { Digit1: 'knife', Digit2: 'pistol', Digit3: 'shotgun', Digit4: 'smg' };
+  const weaponSlotKeys = { Digit1: 'knife', Digit2: 'pistol', Digit3: 'shotgun', Digit4: 'smg', Digit5: 'bat', Digit6: 'rifle' };
   if (weaponSlotKeys[e.code]) {
     if (started && !paused && !gameOver && !missionComplete && !ui.isModalOpen()) {
       setWeapon(weaponSlotKeys[e.code]);
@@ -2177,18 +2339,32 @@ function lootAmmoType() {
 
 function applyWeaponModel() {
   const w = WEAPONS[weapon];
-  for (const [id, model] of Object.entries(weaponModels)) model.visible = id === weapon;
-  muzzlePoint.position.z = w.muzzleZ ?? -0.34;
+  for (const [id, model] of Object.entries(weaponModels)) {
+    model.visible = id === weapon;
+    const m = WEAPON_MOUNTS[id];
+    if (m) {
+      model.position.set(m.pos[0], m.pos[1], m.pos[2]);
+      model.rotation.set(m.rot[0], m.rot[1], m.rot[2]);
+    }
+  }
+  muzzlePoint.position.set(0, 0.02, w.muzzleZ ?? -0.34);
+  if (w.melee) {
+    laserLine.visible = false;
+    laserDot.visible = false;
+    lastLaserEnd = null;
+  }
 }
 
 function resetWeapons() {
   weapon = 'pistol';
   ownedWeapons.clear();
   ownedWeapons.add('knife');
+  ownedWeapons.add('bat');
   ownedWeapons.add('pistol');
   weaponAmmo.pistol = { mag: MAX_AMMO, reserve: INITIAL_RESERVE_AMMO };
   weaponAmmo.shotgun = { mag: 0, reserve: 0 };
   weaponAmmo.smg = { mag: 0, reserve: 0 };
+  weaponAmmo.rifle = { mag: 0, reserve: 0 };
   ammo = MAX_AMMO;
   reserveAmmo = INITIAL_RESERVE_AMMO;
   reloadTotal = RELOAD_TIME;
@@ -2265,7 +2441,8 @@ function meleeAttack(w) {
     bodyHits += 1;
     lastHitType = 'body';
     ui.showHitmarker(res.killed ? 'kill' : 'body');
-    audio.playKnifeSlash(true);
+    if (w.id === 'bat') audio.playBatSwing(true);
+    else audio.playKnifeSlash(true);
     if (res.killed) {
       stats.kills += 1;
       hitstopTimer = 0.07;
@@ -2276,7 +2453,8 @@ function meleeAttack(w) {
       ui.showFeedback('CORTE', 'body');
     }
   } else {
-    audio.playKnifeSlash(false);
+    if (w.id === 'bat') audio.playBatSwing(false);
+    else audio.playKnifeSlash(false);
   }
 }
 
@@ -2304,7 +2482,7 @@ function fireWeapon() {
   recoilPitch = Math.min(w.recoilMax, recoilPitch + w.recoil);
   muzzleFlashTimer = w.flash;
   muzzleFlashMesh.visible = true;
-  muzzleFlashMesh.scale.setScalar(weapon === 'shotgun' ? 1.65 : weapon === 'smg' ? 0.8 : 1.0);
+  muzzleFlashMesh.scale.setScalar(weapon === 'shotgun' ? 1.65 : weapon === 'smg' ? 0.8 : weapon === 'rifle' ? 1.25 : 1.0);
   muzzleFlashLight.intensity = w.flashLight;
   if (weapon === 'shotgun') triggerShake(0.055, 0.14);
 

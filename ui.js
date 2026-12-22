@@ -1,7 +1,7 @@
 // UI & Modal Manager: Start Menu, Pause, Remappable Controls, Audio/Graphics Settings,
 // Inventory, Safe Keypad, Fuse Panel, HUD, Game Over, Mission Complete & Local Records
 
-import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=13';
+import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=14';
 
 const GFX_STORAGE_KEY = 'cold_cargo_gfx_v1';
 const CONTROLS_STORAGE_KEY = 'cold_cargo_controls_v1';
@@ -1397,9 +1397,9 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     if (elAmmoSep) elAmmoSep.style.display = infiniteAmmo ? 'none' : '';
     if (elWeaponName) elWeaponName.textContent = `[${weaponSlot}] ${weaponLabel}`;
     if (elWeaponSlots) {
-      const html = [1, 2, 3, 4]
+      const html = [1, 2, 3, 4, 5, 6]
         .map((n) => {
-          const id = ['knife', 'pistol', 'shotgun', 'smg'][n - 1];
+          const id = ['knife', 'pistol', 'shotgun', 'smg', 'bat', 'rifle'][n - 1];
           const cls = [ownedWeapons.includes(id) ? 'own' : '', id === weapon ? 'active' : ''].filter(Boolean).join(' ');
           return `<i class="${cls}">${n}</i>`;
         })

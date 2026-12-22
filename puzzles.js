@@ -49,6 +49,7 @@ export function createWorldItemSpecs() {
     // Weapons (parsed by qa_check.py — keep exact field order id/type/weaponId/x/z, y after z!)
     { id: 'weapon_shotgun', type: 'weapon', weaponId: 'shotgun', x: -12.0, z: -20.0, y: 0, label: 'PEGAR SHOTGUN (PORÃO)', color: 0xe5484d },
     { id: 'weapon_smg', type: 'weapon', weaponId: 'smg', x: 9.5, z: -22.0, y: 0, label: 'PEGAR SMG (MÁQUINAS)', color: 0xf0b429 },
+    { id: 'weapon_rifle', type: 'weapon', weaponId: 'rifle', x: 14.8, z: -18.2, y: 0, label: 'PEGAR METRALHADORA (MÁQUINAS)', color: 0x9aa6b0 },
 
     // Level 0 — Interior (y: 0)
     { id: 'medkit_infirmary', type: 'medkit', x: -6.5, z: 9.0, y: 0, label: 'KIT MÉDICO (+40 HP)', color: 0xff595e },
