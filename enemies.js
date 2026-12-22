@@ -1,7 +1,7 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + Rigged PSX FBX models
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { createCharacterTexturePack } from './textures.js?v=18';
+import { createCharacterTexturePack } from './textures.js?v=19';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -146,11 +146,14 @@ export function createEnemyManager({
     spine: /spine$/i,
     spine1: /spine1$/i,
     spine2: /spine2$/i,
+    neck: /neck$/i,
     head: /head$/i,
     leftUpLeg: /leftupleg$/i,
     leftLeg: /leftleg$/i,
+    leftFoot: /leftfoot$/i,
     rightUpLeg: /rightupleg$/i,
     rightLeg: /rightleg$/i,
+    rightFoot: /rightfoot$/i,
     leftShoulder: /leftshoulder$/i,
     leftArm: /leftarm$/i,
     leftForeArm: /leftforearm$/i,
@@ -160,6 +163,28 @@ export function createEnemyManager({
     rightForeArm: /rightforearm$/i,
     rightHand: /righthand$/i,
   };
+
+  function stepSpring(obj, posKey, velKey, stiffness, damping, dt, clampAbs = 0.75) {
+    const pos = Number.isFinite(obj[posKey]) ? obj[posKey] : 0;
+    const vel = Number.isFinite(obj[velKey]) ? obj[velKey] : 0;
+    const acc = -pos * stiffness - vel * damping;
+    const nextVel = THREE.MathUtils.clamp(vel + acc * dt, -16, 16);
+    const nextPos = THREE.MathUtils.clamp(pos + nextVel * dt, -clampAbs, clampAbs);
+    obj[velKey] = nextVel;
+    obj[posKey] = nextPos;
+  }
+
+  function createHitSpring() {
+    return {
+      pitch: 0, vPitch: 0,
+      yaw: 0, vYaw: 0,
+      roll: 0, vRoll: 0,
+      headPitch: 0, vHeadPitch: 0,
+      headYaw: 0, vHeadYaw: 0,
+      shL: 0, vShL: 0,
+      shR: 0, vShR: 0,
+    };
+  }
 
   function buildRigBinding(clone) {
     clone.updateMatrixWorld(true);
@@ -250,15 +275,15 @@ export function createEnemyManager({
   function setBoneOffsets(entry, pitch = 0, yaw = 0, roll = 0) {
     if (!entry) return;
     entry.bone.quaternion.copy(entry.restQuat);
-    if (roll !== 0) {
+    if (roll !== 0 && Number.isFinite(roll)) {
       qScratchRoll.setFromAxisAngle(entry.rollAxis, roll);
       entry.bone.quaternion.premultiply(qScratchRoll);
     }
-    if (yaw !== 0) {
+    if (yaw !== 0 && Number.isFinite(yaw)) {
       qScratchYaw.setFromAxisAngle(entry.yawAxis, yaw);
       entry.bone.quaternion.premultiply(qScratchYaw);
     }
-    if (pitch !== 0) {
+    if (pitch !== 0 && Number.isFinite(pitch)) {
       qScratchPitch.setFromAxisAngle(entry.pitchAxis, pitch);
       entry.bone.quaternion.premultiply(qScratchPitch);
     }
@@ -735,8 +760,8 @@ export function createEnemyManager({
       opacity: 0,
       depthWrite: false,
     });
-    const hitbox = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.72, 0.92), hitboxMat);
-    hitbox.position.set(0, 0.36, 0);
+    const hitbox = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.68, 1.15), hitboxMat);
+    hitbox.position.set(0, 0.34, 0);
     hitbox.userData = { hitZone: 'body', enemyId: id };
     bodyPivot.add(hitbox);
 
@@ -830,6 +855,15 @@ export function createEnemyManager({
       isReinforcement,
     });
     e.archetype = spec.archetype || (spec.type === 'parasite' ? 'runner' : 'patroller');
+    e.locomotionStyle = e.archetype === 'runner'
+      ? 'crawler'
+      : e.archetype === 'patroller'
+      ? 'limp'
+      : 'predator';
+    e.headTrackYaw = 0;
+    e.headTrackPitch = 0;
+    e.hitSpring = createHitSpring();
+    e.ragdoll = null;
     if (e.archetype === 'brute') {
       e.maxHP = Math.round(e.maxHP * 1.9);
       e.hp = e.maxHP;
@@ -1016,8 +1050,49 @@ export function createEnemyManager({
     applyKnockbackAwayFrom(enemy, playerPos, MIN_CORPSE_SEPARATION);
     const fy = getFloorHeight ? getFloorHeight(enemy.root.position.x, enemy.root.position.z, enemy.root.position.y) : enemy.root.position.y;
     enemy.root.position.y = fy;
-    enemy.bodyPivot.rotation.x = enemy.type === 'parasite' ? Math.PI : -Math.PI / 2;
-    enemy.bodyPivot.position.y = enemy.type === 'parasite' ? 0.36 : 0.22;
+
+    // Articulated ragdoll-style collapse state (driven smoothly in update loop)
+    const isCrawler = enemy.locomotionStyle === 'crawler';
+    let fallDir = -1;
+    if (playerPos) {
+      const fx = -Math.sin(enemy.root.rotation.y);
+      const fz = -Math.cos(enemy.root.rotation.y);
+      const dx = enemy.root.position.x - playerPos.x;
+      const dz = enemy.root.position.z - playerPos.z;
+      const dot = fx * dx + fz * dz;
+      fallDir = dot >= 0 ? -1 : 1;
+    }
+    const sideDir = Math.random() < 0.5 ? -1 : 1;
+    enemy.ragdoll = {
+      active: true,
+      settled: false,
+      t: 0,
+      isCrawler,
+      fallDir,
+      sideDir,
+      pitch: isCrawler ? 1.18 : 0,
+      vPitch: (isCrawler ? 1.6 : 4.2) * fallDir,
+      roll: 0,
+      vRoll: sideDir * (1.8 + Math.random() * 1.4),
+      spineCurl: 0,
+      vSpine: fallDir * 4.8,
+      headWhip: wasHeadCrush ? 0.55 : 0,
+      vHead: fallDir * 7.2,
+      kneeL: 0,
+      kneeR: 0,
+      armSpreadL: 0,
+      armSpreadR: 0,
+      armFlopL: 0,
+      armFlopR: 0,
+      targetKneeL: 0.45 + Math.random() * 0.55,
+      targetKneeR: 0.35 + Math.random() * 0.65,
+      targetArmSpreadL: 0.35 + Math.random() * 0.55,
+      targetArmSpreadR: 0.4 + Math.random() * 0.55,
+      targetArmFlopL: 0.2 + Math.random() * 0.6,
+      targetArmFlopR: 0.2 + Math.random() * 0.6,
+      floorY: fy,
+    };
+
     if (enemy.type === 'mutant') {
       enemy.headMesh.scale.setScalar(wasHeadCrush ? 0.35 : 0.62);
       enemy.headMat.color.setHex(0x521212);
@@ -1048,6 +1123,31 @@ export function createEnemyManager({
     enemy.flashTimer = 0.2;
     enemy.flinchTimer = opts.flinch ? 0.18 : 0.1;
     enemy.damaged = true;
+
+    // Localized spring-damper physical whip on hit (ragdoll micro-reaction)
+    if (!enemy.hitSpring) enemy.hitSpring = createHitSpring();
+    const hs = enemy.hitSpring;
+    let side = Math.random() < 0.5 ? -1 : 1;
+    if (playerPos) {
+      const rx = Math.cos(enemy.root.rotation.y);
+      const rz = -Math.sin(enemy.root.rotation.y);
+      const toX = playerPos.x - enemy.root.position.x;
+      const toZ = playerPos.z - enemy.root.position.z;
+      side = rx * toX + rz * toZ >= 0 ? 1 : -1;
+    }
+    const power = Math.min(1.5, Math.max(0.55, dmgMult + 0.4));
+    if (zone === 'head') {
+      hs.vHeadPitch = THREE.MathUtils.clamp(hs.vHeadPitch + 11.0 * power, -16, 16);
+      hs.vHeadYaw = THREE.MathUtils.clamp(hs.vHeadYaw + side * 8.5 * power, -16, 16);
+      hs.vPitch = THREE.MathUtils.clamp(hs.vPitch + 5.5 * power, -16, 16);
+    } else {
+      hs.vPitch = THREE.MathUtils.clamp(hs.vPitch + 6.2 * power, -16, 16);
+      hs.vRoll = THREE.MathUtils.clamp(hs.vRoll + side * 5.2 * power, -16, 16);
+      hs.vYaw = THREE.MathUtils.clamp(hs.vYaw + side * 4.5 * power, -16, 16);
+      hs.vHeadPitch = THREE.MathUtils.clamp(hs.vHeadPitch + 4.8 * power, -16, 16);
+      if (side > 0) hs.vShR = THREE.MathUtils.clamp(hs.vShR + 7.0 * power, -16, 16);
+      else hs.vShL = THREE.MathUtils.clamp(hs.vShL + 7.0 * power, -16, 16);
+    }
 
     // Impact particle burst on hit
     enemy.root.getWorldPosition(tmpHeadWorld);
@@ -1262,6 +1362,73 @@ export function createEnemyManager({
       const sameFloor = Math.abs(playerPos.y - pos.y) < 2.2;
       if (e.state === 'MORTO') {
         e.hpBarGroup.visible = false;
+        if (e.ragdoll && e.ragdoll.active && !e.ragdoll.settled) {
+          const r = e.ragdoll;
+          r.t += animDt;
+          const targetPitch = r.isCrawler ? 1.48 : r.fallDir * (Math.PI / 2);
+          const gAccel = 14.5 * Math.sign(targetPitch || 1);
+          r.vPitch += gAccel * animDt;
+          r.vPitch *= Math.max(0, 1 - 2.6 * animDt);
+          r.pitch += r.vPitch * animDt;
+          if ((targetPitch >= 0 && r.pitch >= targetPitch) || (targetPitch < 0 && r.pitch <= targetPitch)) {
+            r.pitch = targetPitch;
+            r.vPitch = Math.abs(r.vPitch) > 0.35 ? -r.vPitch * 0.26 : 0;
+          }
+
+          r.vRoll *= Math.max(0, 1 - 3.8 * animDt);
+          r.roll = THREE.MathUtils.clamp(r.roll + r.vRoll * animDt, -0.55, 0.55);
+          r.vSpine = THREE.MathUtils.clamp(r.vSpine - r.spineCurl * 26 * animDt - r.vSpine * 5.2 * animDt, -12, 12);
+          r.spineCurl = THREE.MathUtils.clamp(r.spineCurl + r.vSpine * animDt, -0.55, 0.55);
+          r.vHead = THREE.MathUtils.clamp(r.vHead - r.headWhip * 34 * animDt - r.vHead * 6.0 * animDt, -14, 14);
+          r.headWhip = THREE.MathUtils.clamp(r.headWhip + r.vHead * animDt, -0.75, 0.75);
+
+          const relax = Math.min(1, animDt * 6.5);
+          r.kneeL = THREE.MathUtils.lerp(r.kneeL, r.targetKneeL, relax);
+          r.kneeR = THREE.MathUtils.lerp(r.kneeR, r.targetKneeR, relax);
+          r.armSpreadL = THREE.MathUtils.lerp(r.armSpreadL, r.targetArmSpreadL, relax);
+          r.armSpreadR = THREE.MathUtils.lerp(r.armSpreadR, r.targetArmSpreadR, relax);
+          r.armFlopL = THREE.MathUtils.lerp(r.armFlopL, r.targetArmFlopL, relax);
+          r.armFlopR = THREE.MathUtils.lerp(r.armFlopR, r.targetArmFlopR, relax);
+
+          const fallFrac = THREE.MathUtils.clamp(Math.abs(r.pitch) / 1.5, 0, 1);
+          e.root.position.y = r.floorY;
+          e.bodyPivot.position.y = THREE.MathUtils.lerp(0, r.isCrawler ? 0.14 : 0.18, fallFrac);
+          e.bodyPivot.rotation.x = r.pitch;
+          e.bodyPivot.rotation.z = r.roll * 0.35;
+
+          if (e.fbxRoot) {
+            e.fbxRoot.position.y = 0;
+            e.fbxRoot.rotation.set(0, 0, 0);
+          }
+          if (e.rig?.hasBones) {
+            const rig = e.rig;
+            const drop = rig.armDrop;
+            setBoneOffsets(rig.hips, 0, r.roll * 0.4, r.roll * 0.25);
+            setBoneOffsets(rig.spine, r.spineCurl * 0.5, r.roll * 0.25, r.roll * 0.18);
+            setBoneOffsets(rig.spine1, r.spineCurl * 0.4, r.roll * 0.2, 0);
+            setBoneOffsets(rig.spine2, r.spineCurl * 0.3, 0, 0);
+            setBoneOffsets(rig.neck, r.headWhip * 0.4, r.sideDir * 0.18 * fallFrac, 0);
+            setBoneOffsets(rig.head, r.headWhip * 0.65, r.sideDir * 0.32 * fallFrac, r.roll * 0.25);
+            setBoneOffsets(rig.leftUpLeg, r.kneeL * 0.55, -0.18 * fallFrac, 0.15 * fallFrac);
+            setBoneOffsets(rig.rightUpLeg, r.kneeR * 0.45, 0.18 * fallFrac, -0.15 * fallFrac);
+            setBoneOffsets(rig.leftLeg, -r.kneeL, 0, 0);
+            setBoneOffsets(rig.rightLeg, -r.kneeR, 0, 0);
+            setBoneOffsets(rig.leftFoot, 0.22 * fallFrac, 0, 0);
+            setBoneOffsets(rig.rightFoot, 0.18 * fallFrac, 0, 0);
+            setBoneOffsets(rig.leftShoulder, r.armFlopL * 0.15, 0, drop * 0.14);
+            setBoneOffsets(rig.rightShoulder, r.armFlopR * 0.15, 0, -drop * 0.14);
+            setBoneOffsets(rig.leftArm, r.armFlopL * 0.9, 0, drop - r.armSpreadL);
+            setBoneOffsets(rig.rightArm, r.armFlopR * 0.9, 0, -drop + r.armSpreadR);
+            setBoneOffsets(rig.leftForeArm, 0.35 + r.armFlopL * 0.6, 0, 0);
+            setBoneOffsets(rig.rightForeArm, 0.35 + r.armFlopR * 0.6, 0, 0);
+            setBoneOffsets(rig.leftHand, 0.18 * fallFrac, 0, 0);
+            setBoneOffsets(rig.rightHand, 0.18 * fallFrac, 0, 0);
+          }
+
+          if (r.t >= 1.35 && Math.abs(r.vPitch) < 0.08) {
+            r.settled = true;
+          }
+        }
         if (!e.looted && sameFloor) {
           e.lootGroup.rotation.y += dt * 0.85;
           const lootDist = e.lootGroup.position.distanceTo(playerPos);
@@ -1286,6 +1453,7 @@ export function createEnemyManager({
           e.hp = ENEMY_REVIVE_HP;
           e.state = 'PERSEGUINDO';
           e.downedTimer = 0;
+          e.ragdoll = null;
           e.bodyPivot.rotation.x = 0;
           e.bodyPivot.position.y = 0;
         }
@@ -1523,70 +1691,182 @@ export function createEnemyManager({
         e.walkCycle += animDt * 1.4;
       }
 
-      // Animation: FBX (Mixamo bones / mixer + root-group motion) or procedural fallback
+      // Advance localized hit spring-damper & smooth head tracking
+      if (!e.hitSpring) e.hitSpring = createHitSpring();
+      const hs = e.hitSpring;
+      stepSpring(hs, 'pitch', 'vPitch', 95, 11.5, animDt, 0.75);
+      stepSpring(hs, 'yaw', 'vYaw', 85, 10.5, animDt, 0.65);
+      stepSpring(hs, 'roll', 'vRoll', 90, 11.0, animDt, 0.65);
+      stepSpring(hs, 'headPitch', 'vHeadPitch', 115, 12.0, animDt, 0.85);
+      stepSpring(hs, 'headYaw', 'vHeadYaw', 110, 11.5, animDt, 0.85);
+      stepSpring(hs, 'shL', 'vShL', 115, 12.0, animDt, 0.65);
+      stepSpring(hs, 'shR', 'vShR', 115, 12.0, animDt, 0.65);
+
+      let targetHeadYaw = Math.sin(timeSec * 0.95 + e.id * 1.7) * 0.24;
+      let targetHeadPitch = Math.sin(timeSec * 0.72 + e.id) * 0.06;
+      if ((isChasing || dist < 14) && dist > 0.2) {
+        const desired = Math.atan2(-tmpToPlayer.x, -tmpToPlayer.z);
+        let rel = desired - e.root.rotation.y;
+        while (rel > Math.PI) rel -= Math.PI * 2;
+        while (rel < -Math.PI) rel += Math.PI * 2;
+        targetHeadYaw = THREE.MathUtils.clamp(rel, -0.65, 0.65);
+        targetHeadPitch = THREE.MathUtils.clamp((playerPos.y - pos.y) * 0.14, -0.35, 0.35);
+      }
+      e.headTrackYaw = THREE.MathUtils.lerp(e.headTrackYaw || 0, targetHeadYaw, Math.min(1, animDt * 6.5));
+      e.headTrackPitch = THREE.MathUtils.lerp(e.headTrackPitch || 0, targetHeadPitch, Math.min(1, animDt * 6.5));
+
+      const locoStyle = e.locomotionStyle || (isParasite ? 'crawler' : e.archetype === 'patroller' ? 'limp' : 'predator');
+
+      // Animation: FBX (Mixamo bones / mixer + distinct locomotion styles) or procedural fallback
       if (e.fbxRoot) {
-        // Only drive the mixer when an action is actually playing; otherwise use the
-        // procedural bone chain (the raw FBX clips are single static poses).
         const mixerRunning = Boolean(
           e.mixer && e.actions && Object.values(e.actions).some((a) => a && a.isRunning && a.isRunning())
         );
         if (mixerRunning) {
           e.mixer.update(animDt);
-          // Neutralize horizontal root motion on hips so visual stays locked to hitbox
           if (e.rig?.hips) {
             e.rig.hips.bone.position.x = e.rig.hips.restPos.x;
             e.rig.hips.bone.position.z = e.rig.hips.restPos.z;
           }
         } else if (e.rig?.hasBones) {
           const rig = e.rig;
-          if (rig.hips) {
-            const stepBounce = Math.abs(Math.sin(e.walkCycle)) * 0.04 * Math.min(1.2, 0.2 + speedNorm);
-            rig.hips.bone.position.set(
-              rig.hips.restPos.x,
-              rig.hips.restPos.y + stepBounce,
-              rig.hips.restPos.z
-            );
-          }
-
-          // Legs & knees (pronounced stride proportional to movement speed)
-          const legAmp = 0.22 + 0.62 * speedNorm;
-          const legSwing = Math.sin(e.walkCycle) * legAmp;
-          setBoneOffsets(rig.leftUpLeg, legSwing, 0, 0);
-          setBoneOffsets(rig.rightUpLeg, -legSwing, 0, 0);
-          setBoneOffsets(rig.leftLeg, -Math.max(0, Math.cos(e.walkCycle)) * (0.22 + 0.72 * speedNorm), 0, 0);
-          setBoneOffsets(rig.rightLeg, -Math.max(0, -Math.cos(e.walkCycle)) * (0.22 + 0.72 * speedNorm), 0, 0);
-
-          // Spine hunch + breathing + hip twist + recoil + attack lunge
+          const drop = rig.armDrop;
           const breath = Math.sin(timeSec * 2.4 + e.id) * 0.05;
-          const hunch = isChasing ? -0.28 : -0.08;
-          const torsoPitch = hunch + breath + flinchAmt * 0.45 - atkSin * 0.36;
-          const torsoYaw = Math.sin(e.walkCycle) * 0.15 * Math.min(1.2, 0.2 + speedNorm);
-          setBoneOffsets(rig.spine, torsoPitch * 0.45, torsoYaw * 0.4, 0);
-          setBoneOffsets(rig.spine1, torsoPitch * 0.35, torsoYaw * 0.35, 0);
-          setBoneOffsets(rig.spine2, torsoPitch * 0.2, torsoYaw * 0.25, 0);
 
-          // Head subtle look-around when patrolling/idle, locked forward when chasing
-          const headYaw = isChasing ? 0 : Math.sin(timeSec * 1.1 + e.id * 1.7) * 0.24;
-          setBoneOffsets(rig.head, (isChasing ? 0.14 : 0.03) + flinchAmt * 0.2, headYaw, 0);
+          if (locoStyle === 'crawler') {
+            // Low crawling predator pulling itself along the deck floor
+            const crawl = e.walkCycle;
+            const sway = Math.sin(crawl) * 0.22;
+            if (rig.hips) {
+              rig.hips.bone.position.set(
+                rig.hips.restPos.x + Math.sin(crawl) * 0.04,
+                rig.hips.restPos.y,
+                rig.hips.restPos.z
+              );
+              setBoneOffsets(rig.hips, 0.08, sway * 0.7, sway * 0.35);
+            }
+            setBoneOffsets(rig.spine, -0.18 + breath + hs.pitch * 0.45, -sway * 0.65 + hs.yaw * 0.4, hs.roll * 0.4);
+            setBoneOffsets(rig.spine1, -0.14 + hs.pitch * 0.35, -sway * 0.55 + hs.yaw * 0.35, hs.roll * 0.35);
+            setBoneOffsets(rig.spine2, -0.08 + hs.pitch * 0.2, -sway * 0.4, 0);
+            // Lift neck/head up to look straight at the player while crawling
+            setBoneOffsets(rig.neck, -0.34 + e.headTrackPitch * 0.4 + hs.headPitch * 0.4, e.headTrackYaw * 0.45 + hs.headYaw * 0.4, 0);
+            setBoneOffsets(rig.head, -0.38 + e.headTrackPitch * 0.6 + hs.headPitch * 0.65, e.headTrackYaw * 0.55 + hs.headYaw * 0.65, 0);
+            // Alternating arm pulls reaching forward
+            const pullL = Math.sin(crawl);
+            const pullR = Math.sin(crawl + Math.PI);
+            setBoneOffsets(rig.leftShoulder, 0.28 + pullL * 0.2 + hs.shL, 0, drop * 0.1);
+            setBoneOffsets(rig.rightShoulder, 0.28 + pullR * 0.2 + hs.shR, 0, -drop * 0.1);
+            setBoneOffsets(rig.leftArm, 1.42 + pullL * 0.52 + atkSin * 0.45, 0, drop * 0.5);
+            setBoneOffsets(rig.rightArm, 1.42 + pullR * 0.52 + atkSin * 0.45, 0, -drop * 0.5);
+            setBoneOffsets(rig.leftForeArm, 0.48 + Math.max(0, -pullL) * 0.72, 0, 0);
+            setBoneOffsets(rig.rightForeArm, 0.48 + Math.max(0, -pullR) * 0.72, 0, 0);
+            setBoneOffsets(rig.leftHand, 0.28, 0, 0);
+            setBoneOffsets(rig.rightHand, 0.28, 0, 0);
+            // Cross-phased legs dragging/pushing behind
+            setBoneOffsets(rig.leftUpLeg, 0.42 + pullR * 0.35, 0, 0.18);
+            setBoneOffsets(rig.rightUpLeg, 0.42 + pullL * 0.35, 0, -0.18);
+            setBoneOffsets(rig.leftLeg, -0.55 - Math.max(0, pullR) * 0.55, 0, 0);
+            setBoneOffsets(rig.rightLeg, -0.55 - Math.max(0, pullL) * 0.55, 0, 0);
+            setBoneOffsets(rig.leftFoot, 0.32, 0, 0);
+            setBoneOffsets(rig.rightFoot, 0.32, 0, 0);
+          } else if (locoStyle === 'limp') {
+            // Limping / hunched patroller with asymmetric stride & dropped right shoulder
+            const limpPhase = e.walkCycle + 0.38 * Math.sin(e.walkCycle);
+            const hipSway = Math.sin(limpPhase) * 0.09 * Math.min(1.2, 0.25 + speedNorm);
+            if (rig.hips) {
+              const stepBounce = Math.abs(Math.sin(limpPhase)) * 0.045 * Math.min(1.2, 0.2 + speedNorm);
+              rig.hips.bone.position.set(
+                rig.hips.restPos.x + hipSway * 0.35,
+                rig.hips.restPos.y + stepBounce,
+                rig.hips.restPos.z
+              );
+              setBoneOffsets(rig.hips, 0.03, Math.sin(limpPhase) * 0.1, 0.08 + hipSway * 0.4);
+            }
+            const legL = Math.sin(limpPhase) * (0.24 + 0.65 * speedNorm);
+            const legR = Math.sin(limpPhase + Math.PI) * (0.14 + 0.36 * speedNorm);
+            setBoneOffsets(rig.leftUpLeg, legL, 0, 0);
+            setBoneOffsets(rig.rightUpLeg, legR, 0, 0);
+            setBoneOffsets(rig.leftLeg, -Math.max(0, Math.sin(limpPhase - 0.5)) * (0.28 + 0.72 * speedNorm), 0, 0);
+            setBoneOffsets(rig.rightLeg, -Math.max(0, Math.sin(limpPhase + Math.PI - 0.35)) * (0.12 + 0.38 * speedNorm), 0, 0);
+            setBoneOffsets(rig.leftFoot, Math.cos(limpPhase - 0.3) * 0.24 * speedNorm, 0, 0);
+            setBoneOffsets(rig.rightFoot, Math.cos(limpPhase + Math.PI - 0.25) * 0.14 * speedNorm, 0, 0);
 
-          // Full arm chain: shoulder, upper arm, elbow and wrist move together and
-          // counter-swing naturally while idling, walking, chasing and attacking.
-          applyEnemyArmChain(rig, {
-            isChasing,
-            speedNorm,
-            walkCycle: e.walkCycle,
-            atkSin,
-            breath,
-            flinchAmt,
-          });
+            const hunch = isChasing ? -0.26 : -0.11;
+            const torsoPitch = hunch + breath + flinchAmt * 0.45 - atkSin * 0.36 + hs.pitch;
+            const torsoYaw = Math.sin(limpPhase - 0.25) * 0.16 * Math.min(1.2, 0.2 + speedNorm) + hs.yaw;
+            const torsoRoll = 0.13 + hs.roll;
+            setBoneOffsets(rig.spine, torsoPitch * 0.45, torsoYaw * 0.4, torsoRoll * 0.5);
+            setBoneOffsets(rig.spine1, torsoPitch * 0.35, torsoYaw * 0.35, torsoRoll * 0.35);
+            setBoneOffsets(rig.spine2, torsoPitch * 0.2, torsoYaw * 0.25, torsoRoll * 0.2);
+            setBoneOffsets(rig.neck, (isChasing ? 0.06 : 0.02) + e.headTrackPitch * 0.4 + hs.headPitch * 0.4, e.headTrackYaw * 0.4 + hs.headYaw * 0.4, 0);
+            setBoneOffsets(rig.head, (isChasing ? 0.1 : 0.02) + e.headTrackPitch * 0.6 + hs.headPitch * 0.65, e.headTrackYaw * 0.6 + hs.headYaw * 0.65, -torsoRoll * 0.35);
+
+            // Delayed-phase arm chain with asymmetric right droop
+            applyEnemyArmChain(rig, {
+              isChasing,
+              speedNorm,
+              walkCycle: limpPhase - 0.42,
+              atkSin,
+              breath,
+              flinchAmt,
+            });
+            setBoneOffsets(rig.leftShoulder, (isChasing ? 0.14 : 0.04) + atkSin * 0.18 + hs.shL, 0, drop * 0.16);
+            setBoneOffsets(rig.rightShoulder, (isChasing ? 0.18 : 0.08) + atkSin * 0.18 + hs.shR, 0, -drop * 0.16 - 0.08);
+          } else {
+            // Aggressive predator (brute / stalker / boss): deep forward lean, wide strides, phase-lagged arms
+            const pPhase = e.walkCycle;
+            const hipSway = Math.sin(pPhase) * 0.12 * Math.min(1.25, 0.22 + speedNorm);
+            if (rig.hips) {
+              const stepBounce = Math.abs(Math.sin(pPhase)) * 0.052 * Math.min(1.25, 0.2 + speedNorm);
+              rig.hips.bone.position.set(
+                rig.hips.restPos.x + hipSway * 0.3,
+                rig.hips.restPos.y + stepBounce,
+                rig.hips.restPos.z
+              );
+              setBoneOffsets(rig.hips, 0.05, Math.sin(pPhase) * 0.14, hipSway * 0.45);
+            }
+            const legAmp = 0.26 + 0.72 * speedNorm;
+            setBoneOffsets(rig.leftUpLeg, Math.sin(pPhase) * legAmp, 0, 0);
+            setBoneOffsets(rig.rightUpLeg, Math.sin(pPhase + Math.PI) * legAmp, 0, 0);
+            setBoneOffsets(rig.leftLeg, -Math.max(0, Math.sin(pPhase - 0.55)) * (0.28 + 0.8 * speedNorm), 0, 0);
+            setBoneOffsets(rig.rightLeg, -Math.max(0, Math.sin(pPhase + Math.PI - 0.55)) * (0.28 + 0.8 * speedNorm), 0, 0);
+            setBoneOffsets(rig.leftFoot, Math.cos(pPhase - 0.35) * 0.28 * speedNorm, 0, 0);
+            setBoneOffsets(rig.rightFoot, Math.cos(pPhase + Math.PI - 0.35) * 0.28 * speedNorm, 0, 0);
+
+            const hunch = isChasing ? -0.38 : -0.14;
+            const torsoPitch = hunch + breath + flinchAmt * 0.45 - atkSin * 0.4 + hs.pitch;
+            const torsoYaw = Math.sin(pPhase - 0.22) * 0.18 * Math.min(1.2, 0.2 + speedNorm) + hs.yaw;
+            setBoneOffsets(rig.spine, torsoPitch * 0.45, torsoYaw * 0.4, hs.roll * 0.5);
+            setBoneOffsets(rig.spine1, torsoPitch * 0.35, torsoYaw * 0.35, hs.roll * 0.35);
+            setBoneOffsets(rig.spine2, torsoPitch * 0.2, torsoYaw * 0.25, hs.roll * 0.2);
+            setBoneOffsets(rig.neck, (isChasing ? 0.1 : 0.03) + e.headTrackPitch * 0.4 + hs.headPitch * 0.4, e.headTrackYaw * 0.4 + hs.headYaw * 0.4, 0);
+            setBoneOffsets(rig.head, (isChasing ? 0.16 : 0.04) + e.headTrackPitch * 0.6 + hs.headPitch * 0.65, e.headTrackYaw * 0.6 + hs.headYaw * 0.65, 0);
+
+            applyEnemyArmChain(rig, {
+              isChasing,
+              speedNorm,
+              walkCycle: pPhase - 0.36,
+              atkSin,
+              breath,
+              flinchAmt,
+            });
+            setBoneOffsets(rig.leftShoulder, (isChasing ? 0.18 : 0.06) + atkSin * 0.2 + hs.shL, 0, drop * 0.16);
+            setBoneOffsets(rig.rightShoulder, (isChasing ? 0.18 : 0.06) + atkSin * 0.2 + hs.shR, 0, -drop * 0.16);
+          }
         }
 
         // Root-group motion reinforcement (drives both rigged and static FBX meshes)
-        const bobAmp = (e.rig?.hasBones ? 0.035 : 0.085) * Math.min(1.2, 0.2 + speedNorm);
-        e.fbxRoot.position.y = Math.abs(Math.sin(e.walkCycle)) * bobAmp;
-        e.fbxRoot.rotation.z =
-          Math.sin(e.walkCycle) * (e.rig?.hasBones ? 0.03 : 0.075) * Math.min(1.2, 0.25 + speedNorm);
-        e.fbxRoot.rotation.x = (isChasing ? -0.14 : -0.02) + flinchAmt * 0.26 - atkSin * 0.34;
+        if (locoStyle === 'crawler') {
+          e.fbxRoot.position.y = 0.28 + Math.abs(Math.sin(e.walkCycle)) * 0.05;
+          e.fbxRoot.rotation.x = 1.18 + Math.sin(e.walkCycle) * 0.06 + flinchAmt * 0.2;
+          e.fbxRoot.rotation.z = Math.sin(e.walkCycle) * 0.14;
+        } else {
+          const bobAmp = (e.rig?.hasBones ? 0.035 : 0.085) * Math.min(1.2, 0.2 + speedNorm);
+          e.fbxRoot.position.y = Math.abs(Math.sin(e.walkCycle)) * bobAmp;
+          e.fbxRoot.rotation.z =
+            Math.sin(e.walkCycle) * (e.rig?.hasBones ? 0.03 : 0.075) * Math.min(1.2, 0.25 + speedNorm);
+          e.fbxRoot.rotation.x = (isChasing ? -0.14 : -0.02) + flinchAmt * 0.26 - atkSin * 0.34;
+        }
         e.bodyPivot.rotation.x = THREE.MathUtils.lerp(e.bodyPivot.rotation.x, 0, animDt * 12);
       } else if (isParasite) {
         const s = Math.sin(e.walkCycle) * 0.25;
@@ -1636,6 +1916,9 @@ export function createEnemyManager({
       id: e.id,
       type: e.type,
       archetype: e.archetype,
+      locomotionStyle: e.locomotionStyle,
+      ragdollActive: Boolean(e.ragdoll?.active),
+      ragdollSettled: Boolean(e.ragdoll?.settled),
       state: e.state,
       hp: Math.max(0, Math.round(e.hp)),
       x: Number(e.root.position.x.toFixed(3)),
@@ -1662,6 +1945,30 @@ export function createEnemyManager({
             e.rig.leftArm.bone.quaternion.y,
             e.rig.leftArm.bone.quaternion.z,
             e.rig.leftArm.bone.quaternion.w,
+          ].map((n) => Number(n.toFixed(4)))
+        : null,
+      sampleRightArmRot: e.rig?.rightArm
+        ? [
+            e.rig.rightArm.bone.quaternion.x,
+            e.rig.rightArm.bone.quaternion.y,
+            e.rig.rightArm.bone.quaternion.z,
+            e.rig.rightArm.bone.quaternion.w,
+          ].map((n) => Number(n.toFixed(4)))
+        : null,
+      sampleSpineRot: e.rig?.spine
+        ? [
+            e.rig.spine.bone.quaternion.x,
+            e.rig.spine.bone.quaternion.y,
+            e.rig.spine.bone.quaternion.z,
+            e.rig.spine.bone.quaternion.w,
+          ].map((n) => Number(n.toFixed(4)))
+        : null,
+      sampleHeadRot: e.rig?.head
+        ? [
+            e.rig.head.bone.quaternion.x,
+            e.rig.head.bone.quaternion.y,
+            e.rig.head.bone.quaternion.z,
+            e.rig.head.bone.quaternion.w,
           ].map((n) => Number(n.toFixed(4)))
         : null,
       armDrop: e.rig ? Number(e.rig.armDrop.toFixed(3)) : 0,
