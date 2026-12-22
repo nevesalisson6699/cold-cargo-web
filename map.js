@@ -4,8 +4,8 @@
 // Level 2 (Y=8.4): Captain's Bridge / Passadiço (Panoramic windows, Helm, Console, Distress Radio)
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { WORLD_OBJECT_SPECS } from './puzzles.js?v=15';
-import { createTexturePack } from './textures.js?v=15';
+import { WORLD_OBJECT_SPECS } from './puzzles.js?v=16';
+import { createTexturePack } from './textures.js?v=16';
 
 export const MAP_BOUNDS = { minX: -22, maxX: 22, minZ: -64, maxZ: 34 };
 export const LEVEL_HEIGHTS = [0.0, 4.2, 8.4];
@@ -78,11 +78,12 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
 
     for (let i = 0; i < ramps.length; i++) {
       const r = ramps[i];
-      if (x >= r.minX && x <= r.maxX && z >= r.minZ - 0.25 && z <= r.maxZ + 0.25) {
+      if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) {
         const span = r.zEnd - r.zStart;
         const t = Math.abs(span) > 0.001 ? THREE.MathUtils.clamp((z - r.zStart) / span, 0, 1) : 0;
         const ry = THREE.MathUtils.lerp(r.yStart, r.yEnd, t);
-        if (currentY === null || Math.abs(ry - currentY) <= 1.8) {
+        // Wide step-up tolerance keeps the player attached to the stair while climbing or descending
+        if (currentY === null || Math.abs(ry - currentY) <= 2.6) {
           rampCandidates.push(ry);
         }
       }
@@ -91,7 +92,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     for (let i = 0; i < floors.length; i++) {
       const f = floors[i];
       if (x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ) {
-        if (currentY === null || f.y <= currentY + 1.05) {
+        if (currentY === null || f.y <= currentY + 1.35) {
           floorCandidates.push(f.y);
         }
       }
@@ -385,6 +386,8 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
       g.add(c2);
     }
     scene.add(g);
+    const rotated90 = Math.abs(Math.sin(rotY)) > 0.7;
+    addBoxCollider(x, z, rotated90 ? d : w, rotated90 ? w : d, y - 0.2, y + h + 0.15);
     return g;
   }
 
@@ -422,8 +425,12 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     return addProp(new THREE.BoxGeometry(w, 0.07, d), fluorMat, x, y - 0.01, z);
   }
 
-  function addFlickerBeacon(x, y, z, baseHex = 0xff9f1c, phase = 0, rate = 3.2) {
+  function addFlickerBeacon(x, y, z, baseHex = 0xff9f1c, phase = 0, rate = 3.2, poleBaseY = null) {
     const mat = new THREE.MeshBasicMaterial({ color: baseHex });
+    if (poleBaseY !== null) {
+      const postH = Math.max(0.05, y - poleBaseY);
+      addProp(new THREE.BoxGeometry(0.08, postH, 0.08), steelMat, x, poleBaseY + postH / 2, z);
+    }
     addProp(new THREE.BoxGeometry(0.24, 0.18, 0.24), mat, x, y, z);
     flickerBeacons.push({ mat, base: new THREE.Color(baseHex), dim: new THREE.Color(baseHex).multiplyScalar(0.18), phase, rate });
   }
@@ -500,7 +507,20 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     const maxZ = Math.max(zStart, zEnd);
     const minY = Math.min(yStart, yEnd);
     const maxY = Math.max(yStart, yEnd);
-    ramps.push({ minX: x - width / 2, maxX: x + width / 2, minZ, maxZ, zStart, yStart, zEnd, yEnd });
+    // Invisible walk ramp: starts before the first step and ends after the last step,
+    // with extra width so the player never snags on the stair edges.
+    const rampPadZ = 0.75;
+    const rampPadX = 0.25;
+    ramps.push({
+      minX: x - width / 2 - rampPadX,
+      maxX: x + width / 2 + rampPadX,
+      minZ: minZ - rampPadZ,
+      maxZ: maxZ + rampPadZ,
+      zStart,
+      yStart,
+      zEnd,
+      yEnd,
+    });
 
     const steps = 14;
     const dz = (zEnd - zStart) / steps;
@@ -530,7 +550,8 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
       rail.position.set(sx, midY + 1.0, midZ);
       rail.rotation.x = slope;
       scene.add(rail);
-      addBoxCollider(sx, midZ, 0.22, Math.abs(zEnd - zStart), minY - 0.4, maxY + 2.4);
+      const railLen = Math.max(0.2, Math.abs(zEnd - zStart) - 0.3);
+      addBoxCollider(sx, midZ, 0.22, railLen, minY - 0.4, maxY + 1.2);
     }
   }
 
@@ -720,8 +741,8 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   boatLamp.position.set(0, 1.1, -2.6);
   boat.add(boatLamp);
   scene.add(boat);
-  addFlickerBeacon(-2.5, 2.2, 28, 0x5cc8ff, 0.8, 1.4);
-  addFlickerBeacon(2.5, 2.2, 28, 0xffb347, 2.1, 1.8);
+  addFlickerBeacon(-2.5, 2.2, 28, 0x5cc8ff, 0.8, 1.4, 0);
+  addFlickerBeacon(2.5, 2.2, 28, 0xffb347, 2.1, 1.8, 0);
   addSign('ENTRADA DO CASCO', 0, 3.0, 16.4, 0, '#9fc4e8');
 
   // Interior Floor Slabs & Ceiling (leaving north hatch clean under upper deck)
@@ -815,6 +836,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     addProp(new THREE.BoxGeometry(0.32, 0.08, 0.56), pillowMat, -9.22, 0.9, sz);
     for (const dx of [-0.8, 0.8]) addProp(new THREE.BoxGeometry(0.08, 0.7, 0.08), railMat, -8.5 + dx, 0.35, sz);
     for (const rz of [-0.41, 0.41]) addProp(new THREE.BoxGeometry(1.92, 0.05, 0.04), handleMat, -8.5, 0.92, sz + rz);
+    addBoxCollider(-8.5, sz, 2.0, 0.8, -0.2, 1.0);
   }
   addIndustrialCabinet(-10.8, 0, 9.0, 1.25, 1.88, 0.52, Math.PI / 2, true);
   addProp(new THREE.CircleGeometry(0.95, 10), bloodStainMat, -5.8, 0.02, 7.6, -Math.PI / 2);
@@ -823,12 +845,13 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   // --- Cozinha / Refeitório props (detailed steel table, counters w/ doors, shelves, hanging pots) ---
   addProp(new THREE.BoxGeometry(4.2, 0.12, 1.4), darkMetalMat, 7.2, 0.78, 9.0);
   addProp(new THREE.BoxGeometry(4.1, 0.04, 1.32), steelMat, 7.2, 0.84, 9.0);
+  addBoxCollider(7.2, 9.0, 4.2, 1.4, -0.2, 0.9);
   for (const dx of [-1.8, 1.8]) {
     addProp(new THREE.BoxGeometry(0.12, 0.78, 1.1), railMat, 7.2 + dx, 0.39, 9.0);
   }
   addProp(new THREE.BoxGeometry(3.6, 0.07, 0.12), railMat, 7.2, 0.28, 9.0);
   addIndustrialCabinet(11.0, 0, 9.0, 6.2, 0.92, 1.1, -Math.PI / 2, false);
-  addProp(new THREE.BoxGeometry(0.55, 0.1, 4.8), darkMetalMat, 11.3, 1.95, 9.0);
+  addProp(new THREE.BoxGeometry(0.55, 0.1, 4.8), darkMetalMat, 11.5, 1.95, 9.0);
   addProp(new THREE.CylinderGeometry(0.22, 0.18, 0.3, 8), pipeMat, 10.9, 1.08, 7.4);
   addProp(new THREE.CircleGeometry(0.75, 10), bloodStainMat, 5.4, 0.02, 11.2, -Math.PI / 2);
   addFluorTube(7.2, 3.42, 9.0, 2.2, 'x');
@@ -872,7 +895,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   addBoxCollider(WORLD_OBJECT_SPECS.generator.x, WORLD_OBJECT_SPECS.generator.z, 3.2, 5.4, -0.2, 3.2);
   interactables.generator = { beaconMat: genBeaconMat };
 
-  addProp(new THREE.BoxGeometry(1.5, 1.8, 0.6), steelMat, WORLD_OBJECT_SPECS.fusePanel.x, 1.0, WORLD_OBJECT_SPECS.fusePanel.z);
+  addProp(new THREE.BoxGeometry(1.5, 1.8, 0.6), steelMat, WORLD_OBJECT_SPECS.fusePanel.x, 0.9, WORLD_OBJECT_SPECS.fusePanel.z);
   const fuseLedMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
   addProp(new THREE.BoxGeometry(1.0, 0.14, 0.08), fuseLedMat, WORLD_OBJECT_SPECS.fusePanel.x, 1.85, WORLD_OBJECT_SPECS.fusePanel.z + 0.34);
   addBoxCollider(WORLD_OBJECT_SPECS.fusePanel.x, WORLD_OBJECT_SPECS.fusePanel.z, 1.5, 0.6, -0.2, 2.4);
@@ -886,7 +909,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
 
   // Staircases 0 -> 1
   addStaircase({ x: 0, width: 3.8, zStart: -22, yStart: 0, zEnd: -32, yEnd: 4.2 }); // North interior hatch stair
-  addStaircase({ x: 9.8, width: 3.2, zStart: 24, yStart: 0, zEnd: 15, yEnd: 4.2 }); // Stern exterior stair
+  addStaircase({ x: 9.8, width: 3.2, zStart: 24, yStart: 0, zEnd: 16, yEnd: 4.2 }); // Stern exterior stair (top meets deck edge)
 
   // =========================================================================
   // NÍVEL 1 — CONVÉS SUPERIOR EXTERNO (Y = 4.2)
@@ -910,10 +933,10 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
 
   // 3 Spherical Cryogenic Tanks + elevated pipes
   for (const [tx, tz] of [[-13.5, -16], [-13.5, -30], [13.5, -24]]) {
-    addProp(new THREE.SphereGeometry(4.2, 18, 14), cryoTankMat, tx, Y1 + 4.4, tz);
-    addProp(new THREE.TorusGeometry(4.28, 0.22, 8, 24), cryoRingMat, tx, Y1 + 4.4, tz, Math.PI / 2);
-    addProp(new THREE.SphereGeometry(0.28, 8, 8), cryoGlowMat, tx, Y1 + 8.7, tz);
-    addBoxCollider(tx, tz, 5.4, 5.4, Y1 - 0.2, Y1 + 8.5);
+    addProp(new THREE.SphereGeometry(4.2, 18, 14), cryoTankMat, tx, Y1 + 4.2, tz);
+    addProp(new THREE.TorusGeometry(4.28, 0.22, 8, 24), cryoRingMat, tx, Y1 + 4.2, tz, Math.PI / 2);
+    addProp(new THREE.SphereGeometry(0.28, 8, 8), cryoGlowMat, tx, Y1 + 8.5, tz);
+    addBoxCollider(tx, tz, 5.4, 5.4, Y1 - 0.2, Y1 + 8.4);
   }
   addPipe(-13.5, Y1 + 7.2, -23, 14, 0.34, 'z', cryoRingMat);
   addPipe(0, Y1 + 7.4, -24, 27, 0.34, 'x', cryoRingMat);
@@ -934,8 +957,8 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   // Deck containers & warm bulkhead beacons
   addContainer(-15, Y1, 10, 4.0, 2.4, 6.0, 0x7a3f2d);
   addContainer(-15, Y1, -2, 4.0, 2.4, 6.0, 0x253c56);
-  addFlickerBeacon(4.5, Y1 + 2.8, 6, 0xffb347, 0.5, 2.0);
-  addFlickerBeacon(-4.5, Y1 + 2.8, -32, 0xffb347, 1.8, 2.2);
+  addFlickerBeacon(4.5, Y1 + 2.8, 6, 0xffb347, 0.5, 2.0, Y1);
+  addFlickerBeacon(-4.5, Y1 + 2.8, -32, 0xffb347, 1.8, 2.2, Y1);
 
   // Bow Boss Arena / Helipad (x: -20..20, z: -64..-38, Y = 4.2)
   addProp(
@@ -944,7 +967,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     0, Y1 + 0.04, -50, -Math.PI / 2
   );
   for (const [fx, fz] of [[-17, -60], [17, -60], [-17, -40], [17, -40]]) {
-    addFlickerBeacon(fx, Y1 + 1.8, fz, 0xff3b30, Math.abs(fx + fz) * 0.1, 4.2);
+    addFlickerBeacon(fx, Y1 + 1.8, fz, 0xff3b30, Math.abs(fx + fz) * 0.1, 4.2, Y1);
   }
   addCrate(-14, Y1, -48, 2.0, 1.4, 2.0, true);
   addCrate(14, Y1, -48, 2.0, 1.4, 2.0, true);
@@ -1026,6 +1049,17 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
             wrapper.position.set(x, y, z);
             wrapper.rotation.y = rotY;
             scene.add(wrapper);
+            wrapper.updateMatrixWorld(true);
+            const propBox = new THREE.Box3().setFromObject(wrapper);
+            const propCenter = propBox.getCenter(new THREE.Vector3());
+            addBoxCollider(
+              propCenter.x,
+              propCenter.z,
+              Math.max(0.2, propBox.max.x - propBox.min.x),
+              Math.max(0.2, propBox.max.z - propBox.min.z),
+              propBox.min.y,
+              propBox.max.y
+            );
             loadedGlbPropsCount += 1;
           };
 
@@ -1071,6 +1105,8 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
 
   // Extraction marker beacon on Bow Helipad (activates after radio call)
   const raftBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+  addProp(new THREE.BoxGeometry(0.09, 0.9, 0.09), steelMat, WORLD_OBJECT_SPECS.raft.x, Y1 + 0.45, WORLD_OBJECT_SPECS.raft.z);
+  addProp(new THREE.BoxGeometry(0.5, 0.08, 0.5), steelMat, WORLD_OBJECT_SPECS.raft.x, Y1 + 0.04, WORLD_OBJECT_SPECS.raft.z);
   const raftBeacon = addProp(new THREE.SphereGeometry(0.32, 10, 10), raftBeaconMat, WORLD_OBJECT_SPECS.raft.x, Y1 + 1.2, WORLD_OBJECT_SPECS.raft.z);
   const raftLight = new THREE.PointLight(0xff2a2a, 14, 20, 1.4);
   raftLight.position.set(WORLD_OBJECT_SPECS.raft.x, Y1 + 1.8, WORLD_OBJECT_SPECS.raft.z);
@@ -1103,6 +1139,16 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   addWall(10, -11, 0.14, 2.45, 14, Y2 + 1.15, glassMat, true);
   addWall(0, -18, 20, 2.45, 0.14, Y2 + 1.15, glassMat, true);
 
+  // Structural support pillars under the elevated Bridge (Passadiço)
+  const bridgePillars = [
+    [-9.55, -17.55], [9.55, -17.55], [-9.55, -4.45], [9.55, -4.45],
+    [-5.0, -17.55], [5.0, -17.55],
+  ];
+  for (const [px, pz] of bridgePillars) {
+    addProp(new THREE.BoxGeometry(0.42, Y2 - Y1, 0.42), steelMat, px, (Y1 + Y2) / 2, pz);
+    addBoxCollider(px, pz, 0.42, 0.42, Y1 - 0.2, Y2);
+  }
+
   // Command Console, Ship's Helm, Chart Table & Distress Radio
   addProp(new THREE.BoxGeometry(4.4, 1.25, 1.3), steelMat, WORLD_OBJECT_SPECS.radio.x, Y2 + 0.625, WORLD_OBJECT_SPECS.radio.z);
   const radioLedMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
@@ -1112,7 +1158,10 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   addBoxCollider(WORLD_OBJECT_SPECS.radio.x, WORLD_OBJECT_SPECS.radio.z, 4.4, 1.3, Y2 - 0.2, Y2 + 2.0);
   interactables.radio = { ledMat: radioLedMat };
 
-  // Ship's Helm (wheel + spokes)
+  // Ship's Helm (wheel + spokes) on a floor-mounted pedestal
+  addProp(new THREE.BoxGeometry(0.5, 0.08, 0.5), darkMetalMat, 0, Y2 + 0.04, -14.2);
+  addProp(new THREE.BoxGeometry(0.2, 0.68, 0.2), steelMat, 0, Y2 + 0.34, -14.2);
+  addBoxCollider(0, -14.2, 0.5, 0.5, Y2 - 0.2, Y2 + 0.8);
   addProp(new THREE.TorusGeometry(0.55, 0.05, 8, 16), crateMat, 0, Y2 + 1.25, -14.2);
   addProp(new THREE.BoxGeometry(1.1, 0.06, 0.06), crateMat, 0, Y2 + 1.25, -14.2);
   addProp(new THREE.BoxGeometry(0.06, 1.1, 0.06), crateMat, 0, Y2 + 1.25, -14.2);

@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=15';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=15';
-import { createCharacterTexturePack } from './textures.js?v=15';
+import { AudioEngine } from './audio.js?v=16';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=16';
+import { createCharacterTexturePack } from './textures.js?v=16';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=15';
-import { createEnemyManager } from './enemies.js?v=15';
-import { createGamepadManager } from './gamepad.js?v=15';
+} from './puzzles.js?v=16';
+import { createEnemyManager } from './enemies.js?v=16';
+import { createGamepadManager } from './gamepad.js?v=16';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=15';
+} from './ui.js?v=16';
 
-const APP_VERSION = '16.6';
-const APP_BUILD = 15;
-console.log('[COLD CARGO] v16.6 — Inventario, lanterna/rotacao e pose por arma');
+const APP_VERSION = '16.7';
+const APP_BUILD = 16;
+console.log('[COLD CARGO] v16.7 — Escadas, colisao de props e objetos flutuando');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -937,7 +937,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=15`,
+        `${path}?v=16`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -951,7 +951,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=15')
+    fetch('./assets/models/manifest.json?v=16')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1051,21 +1051,21 @@ function buildPickups() {
       });
       const longGun = spec.weaponId === 'shotgun' || spec.weaponId === 'rifle';
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, longGun ? 0.42 : 0.44), gunMat);
-      body.position.y = 0.52;
+      body.position.y = 0.24;
       group.add(body);
       const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, longGun ? 0.6 : 0.26, 8), steelBrightMat);
       barrel.rotation.x = Math.PI / 2;
-      barrel.position.set(0, 0.54, longGun ? -0.36 : -0.29);
+      barrel.position.set(0, 0.26, longGun ? -0.36 : -0.29);
       group.add(barrel);
       const accent = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.055, longGun ? 0.24 : 0.2), wMat);
-      accent.position.set(0, 0.49, longGun ? -0.22 : -0.05);
+      accent.position.set(0, 0.21, longGun ? -0.22 : -0.05);
       group.add(accent);
       const mag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.075), gripMat);
-      mag.position.set(0, 0.39, longGun ? 0.06 : -0.06);
+      mag.position.set(0, 0.11, longGun ? 0.06 : -0.06);
       group.add(mag);
       if (longGun) {
         const stock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.28), woodMat);
-        stock.position.set(0, 0.48, 0.31);
+        stock.position.set(0, 0.2, 0.31);
         group.add(stock);
       }
     } else if (spec.type === 'armor') {
@@ -1080,16 +1080,16 @@ function buildPickups() {
       const plateMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.46, metalness: 0.62 });
       const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.19, 0.44, 10), vestMat);
       vest.scale.set(1.15, 1.0, 0.58);
-      vest.position.y = 0.36;
+      vest.position.y = 0.31;
       group.add(vest);
       const plate = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.06), plateMat);
-      plate.position.set(0, 0.38, -0.115);
+      plate.position.set(0, 0.33, -0.115);
       group.add(plate);
       const strapL = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.12, 3, 6), vestMat);
-      strapL.position.set(-0.14, 0.62, 0);
+      strapL.position.set(-0.14, 0.57, 0);
       group.add(strapL);
       const strapR = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.12, 3, 6), vestMat);
-      strapR.position.set(0.14, 0.62, 0);
+      strapR.position.set(0.14, 0.57, 0);
       group.add(strapR);
     } else if (spec.itemId?.startsWith('fuse_')) {
       const copperMat = new THREE.MeshStandardMaterial({ color: 0xb87333, roughness: 0.28, metalness: 0.88 });
@@ -1097,11 +1097,11 @@ function buildPickups() {
         new THREE.CylinderGeometry(0.072, 0.072, 0.26, 12),
         new THREE.MeshStandardMaterial({ color: spec.color, emissive: spec.color, emissiveIntensity: 0.55, roughness: 0.22 })
       );
-      core.position.y = 0.5;
+      core.position.y = 0.2;
       group.add(core);
       for (const dy of [-0.155, 0.155]) {
         const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.07, 12), copperMat);
-        cap.position.y = 0.5 + dy;
+        cap.position.y = 0.2 + dy;
         group.add(cap);
       }
     } else if (spec.itemId === 'maint_card' || spec.itemId === 'bridge_card') {
@@ -1109,16 +1109,16 @@ function buildPickups() {
         new THREE.BoxGeometry(0.36, 0.028, 0.23),
         new THREE.MeshStandardMaterial({ color: spec.color, emissive: spec.color, emissiveIntensity: 0.28, roughness: 0.28, metalness: 0.55 })
       );
-      card.position.y = 0.5;
+      card.position.y = 0.02;
       group.add(card);
       const chip = new THREE.Mesh(
         new THREE.BoxGeometry(0.08, 0.036, 0.06),
         new THREE.MeshStandardMaterial({ color: 0xf4c430, roughness: 0.25, metalness: 0.9 })
       );
-      chip.position.set(-0.09, 0.5, 0.02);
+      chip.position.set(-0.09, 0.02, 0.02);
       group.add(chip);
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.034, 0.04), gripMat);
-      stripe.position.set(0, 0.5, -0.07);
+      stripe.position.set(0, 0.02, -0.07);
       group.add(stripe);
     } else {
       const geo = spec.itemId?.startsWith('note_')
@@ -1131,7 +1131,7 @@ function buildPickups() {
         roughness: 0.42,
       });
       const m = new THREE.Mesh(geo, mat);
-      m.position.y = 0.5;
+      m.position.y = 0.02;
       group.add(m);
     }
 
@@ -1481,7 +1481,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v16.6',
+    version: 'v16.7',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -3447,7 +3447,12 @@ function animate(now) {
 
   // Sector, floor & indoor detection
   const targetFloorY = shipMap.getFloorHeight(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
-  playerGroup.position.y = THREE.MathUtils.lerp(playerGroup.position.y, targetFloorY, Math.min(1, dt * 18));
+  // Faster vertical follow + small step-up snap so stair transitions never lag or drop the player
+  const floorDeltaY = targetFloorY - playerGroup.position.y;
+  playerGroup.position.y = THREE.MathUtils.lerp(playerGroup.position.y, targetFloorY, Math.min(1, dt * 26));
+  if (Math.abs(targetFloorY - playerGroup.position.y) < 0.015 || Math.abs(floorDeltaY) > 1.6) {
+    playerGroup.position.y = targetFloorY;
+  }
   currentSector = getSectorAt(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
   if (!visitedSectors.has(currentSector)) {
     visitedSectors.add(currentSector);

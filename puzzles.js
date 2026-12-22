@@ -53,7 +53,7 @@ export function createWorldItemSpecs() {
 
     // Level 0 — Interior (y: 0)
     { id: 'medkit_infirmary', type: 'medkit', x: -6.5, z: 9.0, y: 0, label: 'KIT MÉDICO (+40 HP)', color: 0xff595e },
-    { id: 'pickup_note_1', type: 'item', itemId: 'note_1', x: 6.8, z: 9.2, y: 0, label: 'NOTA 1 (48--)', color: 0xf4d35e },
+    { id: 'pickup_note_1', type: 'item', itemId: 'note_1', x: 4.2, z: 6.2, y: 0, label: 'NOTA 1 (48--)', color: 0xf4d35e },
     { id: 'ammo_cabin1', type: 'ammo', amount: 10, x: -6.0, z: 0.0, y: 0, label: 'MUNIÇÃO (+10)', color: 0x6ee060 },
     { id: 'ammo_cabin3', type: 'ammo', amount: 10, x: -6.0, z: -8.0, y: 0, label: 'MUNIÇÃO (+10)', color: 0x6ee060 },
     { id: 'medkit_cabin4', type: 'medkit', x: 6.0, z: -8.0, y: 0, label: 'KIT MÉDICO (+40 HP)', color: 0xff595e },
