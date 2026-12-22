@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { AudioEngine } from './audio.js?v=7';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=7';
-import { createCharacterTexturePack } from './textures.js?v=7';
+import { AudioEngine } from './audio.js?v=8';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=8';
+import { createCharacterTexturePack } from './textures.js?v=8';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=7';
-import { createEnemyManager } from './enemies.js?v=7';
+} from './puzzles.js?v=8';
+import { createEnemyManager } from './enemies.js?v=8';
 import {
   createUI,
   loadGraphicsSettings,
@@ -23,9 +23,9 @@ import {
   DIFFICULTY_PRESETS,
   loadDifficulty,
   saveDifficulty,
-} from './ui.js?v=7';
+} from './ui.js?v=8';
 
-console.log('[COLD CARGO] v15.0 — Assets Integrados');
+console.log('[COLD CARGO] v15.1 — Rigged Animated Enemies');
 
 // ---------------------------------------------------------------------------
 // Constants

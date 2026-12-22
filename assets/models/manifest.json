@@ -1,12 +1,13 @@
 {
+  "version": "v15.1",
   "player": null,
   "defaultPath": "./assets/models/player.glb",
   "industrialProps": "./assets/models/industrial_props.glb",
   "enemies": {
-    "patroller": { "fbx": "./assets/models/enemies/Character_Monster.fbx", "tex": "./assets/textures/enemies/Character_Monster.png", "height": 1.85 },
-    "runner": { "fbx": "./assets/models/enemies/Character_Monster_03.fbx", "tex": "./assets/textures/enemies/Character_Monster_03.png", "height": 1.45 },
-    "brute": { "fbx": "./assets/models/enemies/Character_Monster_05.fbx", "tex": "./assets/textures/enemies/Character_Monster_05.png", "height": 2.25 },
-    "stalker": { "fbx": "./assets/models/enemies/Character_Killer_01.fbx", "tex": "./assets/textures/enemies/Character_Killer_01.png", "height": 1.85 },
-    "boss": { "fbx": "./assets/models/enemies/Character_Monster_08.fbx", "tex": "./assets/textures/enemies/Character_Monster_08.png", "height": 2.85 }
+    "patroller": { "fbx": "./assets/models/enemies/Character_Monster.fbx", "tex": "./assets/textures/enemies/Character_Monster.png", "height": 1.85, "rigged": false },
+    "runner": { "fbx": "./assets/models/enemies/Character_Monster_03.fbx", "tex": "./assets/textures/enemies/Character_Monster_03.png", "height": 1.45, "rigged": false },
+    "brute": { "fbx": "./assets/models/enemies/Character_Monster_05.fbx", "tex": "./assets/textures/enemies/Character_Monster_05.png", "height": 2.25, "rigged": false },
+    "stalker": { "fbx": "./assets/models/enemies/Character_Killer_01.fbx", "tex": "./assets/textures/enemies/Character_Killer_01.png", "height": 1.85, "rigged": true },
+    "boss": { "fbx": "./assets/models/enemies/Character_Monster_08.fbx", "tex": "./assets/textures/enemies/Character_Monster_08.png", "height": 2.85, "rigged": true }
   }
 }

@@ -1,6 +1,7 @@
-// Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + PSX FBX models
+// Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + Rigged PSX FBX models
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { createCharacterTexturePack } from './textures.js?v=7';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { createCharacterTexturePack } from './textures.js?v=8';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -122,15 +123,130 @@ export function createEnemyManager({
   });
 
   // Curated PSX enemy FBX models + 512x512 PNG textures (loaded once, cached, silent procedural fallback)
+  // yawOffset aligns each model's authored front to enemy -Z forward.
   const ENEMY_MODEL_SPECS = {
-    patroller: { fbx: './assets/models/enemies/Character_Monster.fbx', tex: './assets/textures/enemies/Character_Monster.png', height: 1.85 },
-    runner: { fbx: './assets/models/enemies/Character_Monster_03.fbx', tex: './assets/textures/enemies/Character_Monster_03.png', height: 1.45 },
-    brute: { fbx: './assets/models/enemies/Character_Monster_05.fbx', tex: './assets/textures/enemies/Character_Monster_05.png', height: 2.25 },
-    stalker: { fbx: './assets/models/enemies/Character_Killer_01.fbx', tex: './assets/textures/enemies/Character_Killer_01.png', height: 1.85 },
-    boss: { fbx: './assets/models/enemies/Character_Monster_08.fbx', tex: './assets/textures/enemies/Character_Monster_08.png', height: 2.85 },
+    patroller: { fbx: './assets/models/enemies/Character_Monster.fbx', tex: './assets/textures/enemies/Character_Monster.png', height: 1.85, yawOffset: Math.PI / 2 },
+    runner: { fbx: './assets/models/enemies/Character_Monster_03.fbx', tex: './assets/textures/enemies/Character_Monster_03.png', height: 1.45, yawOffset: Math.PI / 2 },
+    brute: { fbx: './assets/models/enemies/Character_Monster_05.fbx', tex: './assets/textures/enemies/Character_Monster_05.png', height: 2.25, yawOffset: Math.PI / 2 },
+    stalker: { fbx: './assets/models/enemies/Character_Killer_01.fbx', tex: './assets/textures/enemies/Character_Killer_01.png', height: 1.85, yawOffset: Math.PI },
+    boss: { fbx: './assets/models/enemies/Character_Monster_08.fbx', tex: './assets/textures/enemies/Character_Monster_08.png', height: 2.85, yawOffset: Math.PI },
   };
   const TINY_PNG_DATA_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   const enemyModelTemplates = {};
+
+  // Reusable scratch quaternions/vectors for zero-GC bone animation
+  const qScratchPitch = new THREE.Quaternion();
+  const qScratchYaw = new THREE.Quaternion();
+  const qScratchRoll = new THREE.Quaternion();
+  const vScratchA = new THREE.Vector3();
+  const vScratchB = new THREE.Vector3();
+
+  const RIG_BONE_PATTERNS = {
+    hips: /hips/i,
+    spine: /spine$/i,
+    spine1: /spine1$/i,
+    spine2: /spine2$/i,
+    head: /head$/i,
+    leftUpLeg: /leftupleg$/i,
+    leftLeg: /leftleg$/i,
+    rightUpLeg: /rightupleg$/i,
+    rightLeg: /rightleg$/i,
+    leftArm: /leftarm$/i,
+    leftForeArm: /leftforearm$/i,
+    rightArm: /rightarm$/i,
+    rightForeArm: /rightforearm$/i,
+  };
+
+  function buildRigBinding(clone) {
+    clone.updateMatrixWorld(true);
+    const rootWorldQuatInv = clone.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const matched = {};
+    let boneCount = 0;
+
+    clone.traverse((node) => {
+      if (!node.isBone) return;
+      boneCount++;
+      for (const [key, rx] of Object.entries(RIG_BONE_PATTERNS)) {
+        if (!matched[key] && rx.test(node.name)) {
+          matched[key] = node;
+        }
+      }
+    });
+
+    const rig = { hasBones: boneCount > 0 && Boolean(matched.hips), boneCount, entries: [], armDrop: 0.14 };
+    const parentWorldQ = new THREE.Quaternion();
+    const relInv = new THREE.Quaternion();
+    for (const [key, bone] of Object.entries(matched)) {
+      if (bone.parent) bone.parent.getWorldQuaternion(parentWorldQ);
+      else parentWorldQ.identity();
+      relInv.copy(rootWorldQuatInv).multiply(parentWorldQ).invert();
+      const entry = {
+        key,
+        bone,
+        restQuat: bone.quaternion.clone(),
+        restPos: bone.position.clone(),
+        pitchAxis: new THREE.Vector3(1, 0, 0).applyQuaternion(relInv).normalize(),
+        yawAxis: new THREE.Vector3(0, 1, 0).applyQuaternion(relInv).normalize(),
+        rollAxis: new THREE.Vector3(0, 0, 1).applyQuaternion(relInv).normalize(),
+      };
+      rig[key] = entry;
+      rig.entries.push(entry);
+    }
+
+    if (rig.leftArm && rig.leftForeArm) {
+      rig.leftArm.bone.getWorldPosition(vScratchA);
+      rig.leftForeArm.bone.getWorldPosition(vScratchB);
+      const dx = vScratchB.x - vScratchA.x;
+      const dy = vScratchB.y - vScratchA.y;
+      const dz = vScratchB.z - vScratchA.z;
+      const horiz = Math.hypot(dx, dz);
+      const spreadFromDown = Math.atan2(horiz, Math.max(0.001, -dy));
+      rig.armDrop = spreadFromDown > 0.6 ? 0.32 : 0.08;
+    }
+
+    return rig;
+  }
+
+  function setBoneOffsets(entry, pitch = 0, yaw = 0, roll = 0) {
+    if (!entry) return;
+    entry.bone.quaternion.copy(entry.restQuat);
+    if (roll !== 0) {
+      qScratchRoll.setFromAxisAngle(entry.rollAxis, roll);
+      entry.bone.quaternion.premultiply(qScratchRoll);
+    }
+    if (yaw !== 0) {
+      qScratchYaw.setFromAxisAngle(entry.yawAxis, yaw);
+      entry.bone.quaternion.premultiply(qScratchYaw);
+    }
+    if (pitch !== 0) {
+      qScratchPitch.setFromAxisAngle(entry.pitchAxis, pitch);
+      entry.bone.quaternion.premultiply(qScratchPitch);
+    }
+  }
+
+  function resetEnemyPose(enemy) {
+    if (enemy.mixer) {
+      enemy.mixer.stopAllAction();
+    }
+    if (enemy.rig && enemy.rig.entries) {
+      for (const entry of enemy.rig.entries) {
+        entry.bone.quaternion.copy(entry.restQuat);
+        entry.bone.position.copy(entry.restPos);
+      }
+    }
+    if (enemy.fbxRoot) {
+      enemy.fbxRoot.position.y = 0;
+      enemy.fbxRoot.rotation.set(0, 0, 0);
+    }
+  }
+
+  function updateSkeletons(root) {
+    root.traverse((c) => {
+      if (c.isSkinnedMesh && c.skeleton) {
+        c.skeleton.update();
+      }
+    });
+  }
 
   function attachFbxVisual(enemy) {
     if (!enemy || enemy.fbxAttached) return;
@@ -153,7 +269,7 @@ export function createEnemyManager({
     };
     hideProcedural(enemy.bodyPivot);
 
-    const clone = tpl.clone(true);
+    const clone = SkeletonUtils.clone(tpl.wrapper);
     const fbxMeshes = [];
     const fbxMats = [];
     clone.traverse((child) => {
@@ -163,6 +279,7 @@ export function createEnemyManager({
       child.material = clonedMat;
       child.castShadow = true;
       child.receiveShadow = true;
+      if (child.isSkinnedMesh) child.frustumCulled = false;
       fbxMeshes.push(child);
       fbxMats.push({ mat: clonedMat, baseColor: clonedMat.color.clone() });
     });
@@ -173,7 +290,22 @@ export function createEnemyManager({
     enemy.fbxRoot = clone;
     enemy.fbxMeshes = fbxMeshes;
     enemy.fbxMats = fbxMats;
+    enemy.rig = buildRigBinding(clone);
+    enemy.clipCount = tpl.clips.length;
+    enemy.mixer = null;
+    enemy.actions = null;
+
+    const usableClips = tpl.clips.filter((c) => c && c.duration > 0.1);
+    if (usableClips.length > 0) {
+      enemy.mixer = new THREE.AnimationMixer(clone);
+      enemy.actions = {};
+      for (const clip of usableClips) {
+        enemy.actions[clip.name.toLowerCase()] = enemy.mixer.clipAction(clip);
+      }
+    }
+
     if (enemy.state === 'MORTO') {
+      resetEnemyPose(enemy);
       for (const fm of fbxMats) {
         fm.mat.color.copy(DEAD_BODY_COLOR);
         fm.mat.emissive.setHex(0x000000);
@@ -194,54 +326,83 @@ export function createEnemyManager({
       const texLoader = new THREE.TextureLoader();
 
       for (const [archetype, spec] of Object.entries(ENEMY_MODEL_SPECS)) {
-        const tex = texLoader.load(spec.tex);
+        const tex = texLoader.load(spec.tex + '?v=8');
         if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+        tex.flipY = true;
         tex.anisotropy = 4;
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
 
-        fbxLoader.load(
-          spec.fbx,
-          (obj) => {
+        fetch(spec.fbx + '?v=8')
+          .then((res) => {
+            if (!res.ok) throw new Error('FBX HTTP ' + res.status);
+            return res.arrayBuffer();
+          })
+          .then((buf) => {
+            const origWarn = console.warn;
+            let obj;
+            console.warn = (...args) => {
+              if (typeof args[0] === 'string' && args[0].includes('Vertex has more than 4 skinning weights')) {
+                return;
+              }
+              origWarn.apply(console, args);
+            };
+            try {
+              obj = fbxLoader.parse(buf, './assets/models/enemies/');
+            } finally {
+              console.warn = origWarn;
+            }
+
             const inner = obj;
             inner.position.set(0, 0, 0);
-            inner.rotation.set(0, Math.PI, 0);
+            inner.rotation.set(0, spec.yawOffset, 0);
             inner.scale.set(1, 1, 1);
 
             const wrapper = new THREE.Group();
             wrapper.add(inner);
+            let boneCount = 0;
             inner.traverse((child) => {
+              if (child.isBone) boneCount++;
               if (!child.isMesh) return;
               child.material = new THREE.MeshStandardMaterial({
                 map: tex,
-                roughness: 0.78,
-                metalness: 0.08,
+                color: 0x9a9690,
+                roughness: 0.94,
+                metalness: 0.0,
                 emissive: 0x000000,
               });
               child.castShadow = true;
               child.receiveShadow = true;
+              if (child.isSkinnedMesh) child.frustumCulled = false;
             });
 
             wrapper.updateMatrixWorld(true);
+            updateSkeletons(wrapper);
             const box = new THREE.Box3().setFromObject(inner);
             const h = Math.max(0.01, box.max.y - box.min.y);
             const sc = spec.height / h;
             inner.scale.setScalar(sc);
             wrapper.updateMatrixWorld(true);
+            updateSkeletons(wrapper);
             const boxScaled = new THREE.Box3().setFromObject(inner);
             const center = boxScaled.getCenter(new THREE.Vector3());
             inner.position.set(-center.x, -boxScaled.min.y, -center.z);
+            wrapper.updateMatrixWorld(true);
+            updateSkeletons(wrapper);
 
-            enemyModelTemplates[archetype] = wrapper;
+            enemyModelTemplates[archetype] = {
+              wrapper,
+              clips: obj.animations || [],
+              hasRig: boneCount > 0,
+              boneCount,
+            };
             for (const e of enemies) {
               if (e.archetype === archetype) attachFbxVisual(e);
             }
-          },
-          undefined,
-          () => {
+          })
+          .catch(() => {
             // Silent fallback to procedural enemy model
-          }
-        );
+          });
       }
     } catch {
       // Silent fallback to procedural enemy model
@@ -431,6 +592,7 @@ export function createEnemyManager({
       isReinforcement,
       maxHP: scaledMaxHP,
       startX,
+      startY,
       startZ,
       waypoints,
       waypointIndex: 0,
@@ -453,6 +615,8 @@ export function createEnemyManager({
       downedTimer: 0,
       attackCooldown: 0,
       attackAnimTimer: 0,
+      flinchTimer: 0,
+      moveSpeed: 0,
       walkCycle: Math.random() * Math.PI * 2,
       flashTimer: 0,
       flashZone: null,
@@ -548,6 +712,7 @@ export function createEnemyManager({
       isReinforcement,
       maxHP: scaledMaxHP,
       startX,
+      startY,
       startZ,
       waypoints,
       waypointIndex: 0,
@@ -567,6 +732,8 @@ export function createEnemyManager({
       downedTimer: 0,
       attackCooldown: 0,
       attackAnimTimer: 0,
+      flinchTimer: 0,
+      moveSpeed: 0,
       walkCycle: Math.random() * Math.PI * 2,
       flashTimer: 0,
       flashZone: null,
@@ -711,41 +878,45 @@ export function createEnemyManager({
   spawnInitialEnemies();
 
   function spawnGeneratorAmbush() {
-    enemies.push(createParasite({
-      id: nextId++,
-      startX: 0.0,
-      startY: 0,
-      startZ: -12.0,
-      waypoints: [{ x: 0.0, z: -12.0 }, { x: 0.0, z: -2.0 }],
-      isReinforcement: true,
-    }));
-    enemies.push(createMutant({
-      id: nextId++,
-      startX: 8.0,
-      startY: 4.2,
-      startZ: -18.0,
-      waypoints: [{ x: 6.0, z: -12.0 }, { x: 8.0, z: -28.0 }],
-      isReinforcement: true,
-    }));
+    spawnFromSpec({
+      sector: 'B',
+      type: 'parasite',
+      archetype: 'runner',
+      x: 0.0,
+      y: 0,
+      z: -12.0,
+      wps: [{ x: 0.0, z: -12.0 }, { x: 0.0, z: -2.0 }],
+    }, true);
+    spawnFromSpec({
+      sector: 'A',
+      type: 'mutant',
+      archetype: 'patroller',
+      x: 8.0,
+      y: 4.2,
+      z: -18.0,
+      wps: [{ x: 6.0, z: -12.0 }, { x: 8.0, z: -28.0 }],
+    }, true);
   }
 
   function spawnExtractionAmbush() {
-    enemies.push(createParasite({
-      id: nextId++,
-      startX: -8.0,
-      startY: 4.2,
-      startZ: -44.0,
-      waypoints: [{ x: -8.0, z: -44.0 }, { x: 0, z: -48.0 }],
-      isReinforcement: true,
-    }));
-    enemies.push(createMutant({
-      id: nextId++,
-      startX: 8.0,
-      startY: 4.2,
-      startZ: -44.0,
-      waypoints: [{ x: 8.0, z: -44.0 }, { x: 0, z: -48.0 }],
-      isReinforcement: true,
-    }));
+    spawnFromSpec({
+      sector: 'E',
+      type: 'parasite',
+      archetype: 'runner',
+      x: -8.0,
+      y: 4.2,
+      z: -44.0,
+      wps: [{ x: -8.0, z: -44.0 }, { x: 0, z: -48.0 }],
+    }, true);
+    spawnFromSpec({
+      sector: 'E',
+      type: 'mutant',
+      archetype: 'patroller',
+      x: 8.0,
+      y: 4.2,
+      z: -44.0,
+      wps: [{ x: 8.0, z: -44.0 }, { x: 0, z: -48.0 }],
+    }, true);
   }
 
   function getById(id) {
@@ -792,7 +963,9 @@ export function createEnemyManager({
     enemy.state = 'MORTO';
     enemy.hp = 0;
     enemy.downedTimer = 0;
+    enemy.moveSpeed = 0;
     enemy.hpBarGroup.visible = false;
+    resetEnemyPose(enemy);
     removeHitMeshesFromShootables(enemy);
     applyKnockbackAwayFrom(enemy, playerPos, MIN_CORPSE_SEPARATION);
     const fy = getFloorHeight ? getFloorHeight(enemy.root.position.x, enemy.root.position.z, enemy.root.position.y) : enemy.root.position.y;
@@ -872,7 +1045,9 @@ export function createEnemyManager({
       enemy.state = enemy.hp <= 0 ? 'DERRUBADO' : 'PERSEGUINDO';
       if (enemy.state === 'DERRUBADO') {
         enemy.downedTimer = difficulty.downedDuration;
+        enemy.moveSpeed = 0;
         enemy.hpBarGroup.visible = false;
+        resetEnemyPose(enemy);
         applyKnockbackAwayFrom(enemy, playerPos, MIN_CORPSE_SEPARATION);
       }
     }
@@ -954,6 +1129,8 @@ export function createEnemyManager({
   }
 
   function update(dt, playerPos, camera, timeSec, gameOver) {
+    const animDt = Math.min(0.05, Math.max(0, dt));
+
     // Particles
     for (let i = crushParticles.length - 1; i >= 0; i--) {
       const p = crushParticles[i];
@@ -974,6 +1151,13 @@ export function createEnemyManager({
 
     for (const e of enemies) {
       const pos = e.root.position;
+      if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z)) {
+        pos.set(e.startX || 0, e.startY || 0, e.startZ || 0);
+      }
+      if (!Number.isFinite(e.root.rotation.y)) e.root.rotation.y = 0;
+      const prevX = pos.x;
+      const prevZ = pos.z;
+
       tmpToPlayer.subVectors(playerPos, pos);
       tmpToPlayer.y = 0;
       const dist = tmpToPlayer.length();
@@ -1066,7 +1250,8 @@ export function createEnemyManager({
       e.bodyPivot.position.y = THREE.MathUtils.lerp(e.bodyPivot.position.y, 0, dt * 12);
 
       if (e.attackCooldown > 0) e.attackCooldown -= dt;
-      if (e.attackAnimTimer > 0) e.attackAnimTimer -= dt;
+      if (e.attackAnimTimer > 0) e.attackAnimTimer = Math.max(0, e.attackAnimTimer - animDt);
+      if (e.flinchTimer > 0) e.flinchTimer = Math.max(0, e.flinchTimer - animDt);
 
       const isParasite = e.type === 'parasite';
       const speedMult = (e.speedMult ??= 0.9 + Math.random() * 0.22);
@@ -1171,7 +1356,7 @@ export function createEnemyManager({
             }
           } else {
             moveSmart(dx / d, dz / d, patrolSpd * 1.15);
-            e.walkCycle += dt * (isParasite ? 14 : 5.4);
+            e.walkCycle += animDt * (isParasite ? 14 : 5.4);
             e.stepTimer = (e.stepTimer ?? 0.3) - dt;
             if (e.stepTimer <= 0) {
               e.stepTimer = isParasite ? 0.28 : 0.56;
@@ -1197,7 +1382,7 @@ export function createEnemyManager({
             e.pauseTimer = 1.0 + Math.random() * 2.0;
           } else {
             moveSmart(dx / d, dz / d, patrolSpd);
-            e.walkCycle += dt * (isParasite ? 12 : 4.5);
+            e.walkCycle += animDt * (isParasite ? 12 : 4.5);
             e.stepTimer = (e.stepTimer ?? 0.3) - dt;
             if (e.stepTimer <= 0) {
               e.stepTimer = isParasite ? 0.32 : 0.68;
@@ -1254,7 +1439,7 @@ export function createEnemyManager({
               mz /= ml;
             }
             moveSmart(mx, mz, chaseSpd);
-            e.walkCycle += dt * (isParasite ? 18 : 8.2);
+            e.walkCycle += animDt * (isParasite ? 18 : 8.2);
             e.stepTimer = (e.stepTimer ?? 0.25) - dt;
             if (e.stepTimer <= 0) {
               e.stepTimer = isParasite ? 0.24 : 0.42;
@@ -1272,8 +1457,85 @@ export function createEnemyManager({
         }
       }
 
-      // Limb animation
-      if (isParasite) {
+      // Guard against NaN after movement/steering
+      if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z)) {
+        pos.set(e.startX || 0, e.startY || 0, e.startZ || 0);
+      }
+      if (!Number.isFinite(e.root.rotation.y)) e.root.rotation.y = 0;
+
+      const frameMoved = Math.hypot(pos.x - prevX, pos.z - prevZ);
+      const instantSpeed = animDt > 0.001 ? Math.min(8, frameMoved / animDt) : 0;
+      e.moveSpeed = THREE.MathUtils.lerp(e.moveSpeed || 0, instantSpeed, Math.min(1, animDt * 10));
+
+      const isChasing = e.state === 'PERSEGUINDO' || e.state === 'ATACANDO';
+      const speedNorm = THREE.MathUtils.clamp(e.moveSpeed / 3.2, 0, 1.35);
+      const atkSin = e.attackAnimTimer > 0 ? Math.sin((e.attackAnimTimer / 0.28) * Math.PI) : 0;
+      const flinchAmt = e.flinchTimer > 0 ? e.flinchTimer / 0.18 : 0;
+
+      // Subtle idle breathing cycle so even paused enemies never look like frozen statues
+      if (e.moveSpeed < 0.15) {
+        e.walkCycle += animDt * 1.4;
+      }
+
+      // Animation: FBX (Mixamo bones / mixer + root-group motion) or procedural fallback
+      if (e.fbxRoot) {
+        if (e.mixer) {
+          e.mixer.update(animDt);
+          // Neutralize horizontal root motion on hips so visual stays locked to hitbox
+          if (e.rig?.hips) {
+            e.rig.hips.bone.position.x = e.rig.hips.restPos.x;
+            e.rig.hips.bone.position.z = e.rig.hips.restPos.z;
+          }
+        } else if (e.rig?.hasBones) {
+          const rig = e.rig;
+          if (rig.hips) {
+            const stepBounce = Math.abs(Math.sin(e.walkCycle)) * 0.04 * Math.min(1.2, 0.2 + speedNorm);
+            rig.hips.bone.position.set(
+              rig.hips.restPos.x,
+              rig.hips.restPos.y + stepBounce,
+              rig.hips.restPos.z
+            );
+          }
+
+          // Legs & knees
+          const legSwing = Math.sin(e.walkCycle) * (0.14 + 0.44 * speedNorm);
+          setBoneOffsets(rig.leftUpLeg, legSwing, 0, 0);
+          setBoneOffsets(rig.rightUpLeg, -legSwing, 0, 0);
+          setBoneOffsets(rig.leftLeg, -Math.max(0, Math.cos(e.walkCycle)) * (0.14 + 0.52 * speedNorm), 0, 0);
+          setBoneOffsets(rig.rightLeg, -Math.max(0, -Math.cos(e.walkCycle)) * (0.14 + 0.52 * speedNorm), 0, 0);
+
+          // Spine hunch + breathing + recoil + attack lunge
+          const breath = Math.sin(timeSec * 2.4 + e.id) * 0.04;
+          const hunch = isChasing ? -0.24 : -0.06;
+          const torsoPitch = hunch + breath + flinchAmt * 0.42 - atkSin * 0.28;
+          const torsoYaw = Math.sin(e.walkCycle) * 0.1 * Math.min(1.2, 0.15 + speedNorm);
+          setBoneOffsets(rig.spine, torsoPitch * 0.45, torsoYaw * 0.4, 0);
+          setBoneOffsets(rig.spine1, torsoPitch * 0.35, torsoYaw * 0.35, 0);
+          setBoneOffsets(rig.spine2, torsoPitch * 0.2, torsoYaw * 0.25, 0);
+
+          // Head subtle look-around when patrolling/idle, locked forward when chasing
+          const headYaw = isChasing ? 0 : Math.sin(timeSec * 1.1 + e.id * 1.7) * 0.22;
+          setBoneOffsets(rig.head, (isChasing ? 0.12 : 0.02) + flinchAmt * 0.18, headYaw, 0);
+
+          // Arms & forearms: relaxed down in patrol, raised claw reach in chase, slash in attack
+          const drop = rig.armDrop;
+          const armSwing = Math.sin(e.walkCycle) * (0.18 + 0.36 * speedNorm);
+          const chaseRaise = isChasing ? 0.62 : 0.12;
+          setBoneOffsets(rig.leftArm, chaseRaise - armSwing + atkSin * 1.05, 0, drop - atkSin * 0.28);
+          setBoneOffsets(rig.rightArm, chaseRaise + armSwing + atkSin * 0.95, 0, -drop + atkSin * 0.28);
+          const elbowBend = (isChasing ? 0.65 : 0.34) + atkSin * 0.42;
+          setBoneOffsets(rig.leftForeArm, elbowBend, 0, 0);
+          setBoneOffsets(rig.rightForeArm, elbowBend, 0, 0);
+        }
+
+        // Root-group motion reinforcement (drives both rigged and static FBX meshes)
+        const bobAmp = (e.rig?.hasBones ? 0.035 : 0.085) * Math.min(1.2, 0.2 + speedNorm);
+        e.fbxRoot.position.y = Math.abs(Math.sin(e.walkCycle)) * bobAmp;
+        e.fbxRoot.rotation.z =
+          Math.sin(e.walkCycle) * (e.rig?.hasBones ? 0.03 : 0.075) * Math.min(1.2, 0.25 + speedNorm);
+        e.fbxRoot.rotation.x = (isChasing ? -0.14 : -0.02) + flinchAmt * 0.26 - atkSin * 0.34;
+        e.bodyPivot.rotation.x = THREE.MathUtils.lerp(e.bodyPivot.rotation.x, 0, animDt * 12);
+      } else if (isParasite) {
         const s = Math.sin(e.walkCycle) * 0.25;
         e.bodyPivot.position.y = Math.abs(Math.sin(e.walkCycle)) * 0.04;
         for (let i = 0; i < e.legs.length; i++) {
@@ -1283,9 +1545,8 @@ export function createEnemyManager({
         const swing = Math.sin(e.walkCycle) * 0.36;
         e.leftLegPivot.rotation.x = swing;
         e.rightLegPivot.rotation.x = -swing;
-        const lunge = e.attackAnimTimer > 0 ? Math.sin((e.attackAnimTimer / 0.28) * Math.PI) * 0.65 : 0;
-        const flinch = e.flinchTimer > 0 ? ((e.flinchTimer = Math.max(0, e.flinchTimer - dt)) / 0.18) * 0.24 : 0;
-        e.bodyPivot.rotation.x = -flinch;
+        const lunge = atkSin * 0.65;
+        e.bodyPivot.rotation.x = -flinchAmt * 0.24;
         e.leftArmPivot.rotation.x = 1.28 + lunge;
         e.rightArmPivot.rotation.x = 1.22 + lunge;
       }
@@ -1296,6 +1557,10 @@ export function createEnemyManager({
 
   function reset() {
     for (const e of enemies) {
+      if (e.mixer && e.fbxRoot) {
+        e.mixer.stopAllAction();
+        e.mixer.uncacheRoot(e.fbxRoot);
+      }
       scene.remove(e.root);
       scene.remove(e.lootGroup);
       for (const m of e.hitMeshes) {
@@ -1317,11 +1582,27 @@ export function createEnemyManager({
     return enemies.map((e) => ({
       id: e.id,
       type: e.type,
+      archetype: e.archetype,
       state: e.state,
       hp: Math.max(0, Math.round(e.hp)),
       x: Number(e.root.position.x.toFixed(3)),
       y: Number(e.root.position.y.toFixed(3)),
       z: Number(e.root.position.z.toFixed(3)),
+      rotY: Number(e.root.rotation.y.toFixed(3)),
+      fbxAttached: Boolean(e.fbxAttached),
+      hasRig: Boolean(e.rig?.hasBones),
+      boneCount: e.rig?.boneCount || 0,
+      clipCount: e.clipCount || 0,
+      animPhase: Number((e.walkCycle % (Math.PI * 2)).toFixed(3)),
+      fbxBobY: e.fbxRoot ? Number(e.fbxRoot.position.y.toFixed(4)) : 0,
+      sampleBoneRot: e.rig?.leftUpLeg
+        ? [
+            e.rig.leftUpLeg.bone.quaternion.x,
+            e.rig.leftUpLeg.bone.quaternion.y,
+            e.rig.leftUpLeg.bone.quaternion.z,
+            e.rig.leftUpLeg.bone.quaternion.w,
+          ].map((n) => Number(n.toFixed(4)))
+        : null,
       downedTimer: Number(Math.max(0, e.downedTimer).toFixed(2)),
       looted: e.looted,
     }));
