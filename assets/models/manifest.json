@@ -1,10 +1,20 @@
 {
-  "version": "v16.2",
+  "version": "v16.3",
   "player": null,
   "playerFbx": "./assets/models/player/player.fbx",
   "playerTex": "./assets/textures/player/player.png",
   "playerSource": "Character_23_Firefighter.fbx",
   "playerRigged": true,
+  "animations": {
+    "idle": "./assets/animations/idle.glb",
+    "walk": "./assets/animations/walk.glb",
+    "walk_back": "./assets/animations/walk_back.glb",
+    "strafe_left": "./assets/animations/strafe_left.glb",
+    "strafe_right": "./assets/animations/strafe_right.glb",
+    "run": "./assets/animations/run.glb",
+    "sprint": "./assets/animations/sprint.glb",
+    "dodge": "./assets/animations/dodge.glb"
+  },
   "defaultPath": "./assets/models/player.glb",
   "industrialProps": "./assets/models/industrial_props.glb",
   "enemies": {

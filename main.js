@@ -2,16 +2,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=11';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=11';
-import { createCharacterTexturePack } from './textures.js?v=11';
+import { AudioEngine } from './audio.js?v=12';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=12';
+import { createCharacterTexturePack } from './textures.js?v=12';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=11';
-import { createEnemyManager } from './enemies.js?v=11';
+} from './puzzles.js?v=12';
+import { createEnemyManager } from './enemies.js?v=12';
 import {
   createUI,
   loadGraphicsSettings,
@@ -29,11 +29,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=11';
+} from './ui.js?v=12';
 
-const APP_VERSION = '16.2';
-const APP_BUILD = 11;
-console.log('[COLD CARGO] v16.2 — Protagonista Rigged & Atualização');
+const APP_VERSION = '16.3';
+const APP_BUILD = 12;
+console.log('[COLD CARGO] v16.3 — Animações Motion-Capture');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -416,14 +416,14 @@ function loadPlayerRiggedFbx() {
     fbxManager.setURLModifier((url) => (/\.(png|jpe?g|tga|bmp|webp)(\?.*)?$/i.test(url) ? TINY_PNG_DATA_URI : url));
     const fbxLoader = new FBXLoader(fbxManager);
     const texLoader = new THREE.TextureLoader();
-    const tex = texLoader.load('./assets/textures/player/player.png?v=11');
+    const tex = texLoader.load('./assets/textures/player/player.png?v=12');
     if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
     tex.flipY = true;
     tex.anisotropy = maxAniso;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
 
-    fetch('./assets/models/player/player.fbx?v=11')
+    fetch('./assets/models/player/player.fbx?v=12')
       .then((res) => {
         if (!res.ok) throw new Error('Player FBX HTTP ' + res.status);
         return res.arrayBuffer();
@@ -490,6 +490,7 @@ function loadPlayerRiggedFbx() {
         playerRig = buildPlayerRig(clone);
         applyPlayerIdlePose(playerRig);
         for (const m of proceduralBodyMeshes) m.visible = false;
+        initPlayerMixerAndClips();
       })
       .catch(() => {
         // Silent fallback to procedural Cold Fear model
@@ -498,7 +499,189 @@ function loadPlayerRiggedFbx() {
     // Silent fallback to procedural Cold Fear model
   }
 }
+
+// Motion-capture GLB animations (converted from Kevin Iglesias Basic Motions FREE, zero root motion)
+const ANIM_CLIP_NAMES = ['idle', 'walk', 'walk_back', 'strafe_left', 'strafe_right', 'run', 'sprint', 'dodge'];
+const KEVIN_TO_MIXAMO = {
+  'B-hips': 'mixamorigHips',
+  'B-spine': 'mixamorigSpine',
+  'B-chest': 'mixamorigSpine2',
+  'B-neck': 'mixamorigNeck',
+  'B-head': 'mixamorigHead',
+  'B-shoulder.L': 'mixamorigLeftShoulder',
+  'B-upperArm.L': 'mixamorigLeftArm',
+  'B-forearm.L': 'mixamorigLeftForeArm',
+  'B-hand.L': 'mixamorigLeftHand',
+  'B-shoulder.R': 'mixamorigRightShoulder',
+  'B-upperArm.R': 'mixamorigRightArm',
+  'B-forearm.R': 'mixamorigRightForeArm',
+  'B-hand.R': 'mixamorigRightHand',
+  'B-thigh.L': 'mixamorigLeftUpLeg',
+  'B-shin.L': 'mixamorigLeftLeg',
+  'B-foot.L': 'mixamorigLeftFoot',
+  'B-toe.L': 'mixamorigLeftToeBase',
+  'B-thigh.R': 'mixamorigRightUpLeg',
+  'B-shin.R': 'mixamorigRightLeg',
+  'B-foot.R': 'mixamorigRightFoot',
+  'B-toe.R': 'mixamorigRightToeBase',
+};
+const loadedAnimGlbs = {};
+let playerMixer = null;
+const playerActions = {};
+let playerAnimState = null;
+let lastMoveF = 0;
+let lastMoveR = 0;
+
+function retargetClipToMixamo(srcScene, srcClip, targetRoot, clipName) {
+  srcScene.updateMatrixWorld(true);
+  targetRoot.updateMatrixWorld(true);
+
+  // Index source bones by both raw and sanitized name (B-thigh.L -> B-thighL in Three.js tracks)
+  const srcBoneMap = new Map();
+  srcScene.traverse((node) => {
+    if (!node.name) return;
+    srcBoneMap.set(node.name, node);
+    const san = THREE.PropertyBinding.sanitizeNodeName(node.name);
+    if (san) srcBoneMap.set(san, node);
+  });
+
+  // Map sanitized or raw source key -> canonical Kevin bone name
+  const keyToCanonical = new Map();
+  for (const k of Object.keys(KEVIN_TO_MIXAMO)) {
+    keyToCanonical.set(k, k);
+    keyToCanonical.set(THREE.PropertyBinding.sanitizeNodeName(k), k);
+  }
+
+  const tgtBoneMap = new Map();
+  targetRoot.traverse((node) => {
+    if (node.isBone && node.name) tgtBoneMap.set(node.name, node);
+  });
+
+  const qAlign = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+  const tgtRootInv = targetRoot.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const srcParW = new THREE.Quaternion();
+  const tgtParW = new THREE.Quaternion();
+  const qSrcK = new THREE.Quaternion();
+  const qOut = new THREE.Quaternion();
+  const qPrev = new THREE.Quaternion();
+  const tracks = [];
+
+  for (const track of srcClip.tracks) {
+    if (!track.name.endsWith('.quaternion')) continue;
+    const rawNodeName = track.name.slice(0, track.name.lastIndexOf('.'));
+    const canonical = keyToCanonical.get(rawNodeName);
+    if (!canonical) continue;
+    const tgtName = KEVIN_TO_MIXAMO[canonical];
+    const srcBone = srcBoneMap.get(canonical) || srcBoneMap.get(rawNodeName);
+    const tgtBone = tgtBoneMap.get(tgtName);
+    if (!srcBone || !tgtBone) continue;
+
+    if (srcBone.parent) srcBone.parent.getWorldQuaternion(srcParW);
+    else srcParW.identity();
+    const pSrc = qAlign.clone().multiply(srcParW);
+
+    if (tgtBone.parent) tgtBone.parent.getWorldQuaternion(tgtParW);
+    else tgtParW.identity();
+    const pTgt = tgtRootInv.clone().multiply(tgtParW);
+
+    // Exact rest-pose delta transfer: q_out = A * q_src(k) * B
+    const matA = pTgt.clone().invert().multiply(pSrc);
+    const matB = srcBone.quaternion.clone().invert().multiply(matA.clone().invert()).multiply(tgtBone.quaternion);
+
+    const srcVals = track.values;
+    const outVals = new Float32Array(srcVals.length);
+    for (let i = 0; i < srcVals.length; i += 4) {
+      qSrcK.set(srcVals[i], srcVals[i + 1], srcVals[i + 2], srcVals[i + 3]).normalize();
+      qOut.copy(matA).multiply(qSrcK).multiply(matB).normalize();
+      if (i > 0 && qPrev.dot(qOut) < 0) {
+        qOut.set(-qOut.x, -qOut.y, -qOut.z, -qOut.w);
+      }
+      qPrev.copy(qOut);
+      outVals[i] = qOut.x;
+      outVals[i + 1] = qOut.y;
+      outVals[i + 2] = qOut.z;
+      outVals[i + 3] = qOut.w;
+    }
+
+    tracks.push(new THREE.QuaternionKeyframeTrack(`${tgtBone.name}.quaternion`, track.times, outVals));
+  }
+
+  return new THREE.AnimationClip(clipName, srcClip.duration, tracks);
+}
+
+function attachPlayerAnimClip(name) {
+  if (!playerMixer || !playerFbxRoot || !loadedAnimGlbs[name]) return;
+  if (playerActions[name]) return;
+  const { scene: srcScene, clip: srcClip } = loadedAnimGlbs[name];
+  const retargeted = retargetClipToMixamo(srcScene, srcClip, playerFbxRoot, name);
+  if (!retargeted.tracks.length) return;
+  const action = playerMixer.clipAction(retargeted);
+  action.clampWhenFinished = false;
+  action.setLoop(THREE.LoopRepeat, Infinity);
+  playerActions[name] = action;
+  if (!playerAnimState && name === 'idle') {
+    setPlayerAnimState('idle');
+  }
+}
+
+function initPlayerMixerAndClips() {
+  if (!playerFbxRoot) return;
+  if (!playerMixer) playerMixer = new THREE.AnimationMixer(playerFbxRoot);
+  for (const name of ANIM_CLIP_NAMES) {
+    attachPlayerAnimClip(name);
+  }
+  if (!playerAnimState && playerActions.idle) {
+    setPlayerAnimState('idle');
+  }
+}
+
+function setPlayerAnimState(desiredName) {
+  if (!playerMixer) return;
+  const chosen = playerActions[desiredName]
+    ? desiredName
+    : playerActions.walk && desiredName !== 'idle'
+    ? 'walk'
+    : playerActions.idle
+    ? 'idle'
+    : null;
+  if (!chosen || chosen === playerAnimState) return;
+  const next = playerActions[chosen];
+  const prev = playerAnimState ? playerActions[playerAnimState] : null;
+  next.enabled = true;
+  next.reset();
+  next.setEffectiveTimeScale(chosen === 'dodge' ? 1.4 : 1.0);
+  next.setEffectiveWeight(1.0);
+  next.play();
+  if (prev && prev !== next) {
+    prev.crossFadeTo(next, 0.16, false);
+  }
+  playerAnimState = chosen;
+}
+
+function loadPlayerAnimations() {
+  try {
+    const loader = new GLTFLoader();
+    for (const name of ANIM_CLIP_NAMES) {
+      loader.load(
+        `./assets/animations/${name}.glb?v=12`,
+        (gltf) => {
+          const clip = gltf.animations?.[0];
+          if (!clip) return;
+          loadedAnimGlbs[name] = { scene: gltf.scene, clip };
+          attachPlayerAnimClip(name);
+        },
+        undefined,
+        () => {
+          // Silent fallback to procedural rig animation
+        }
+      );
+    }
+  } catch {
+    // Silent fallback
+  }
+}
 loadPlayerRiggedFbx();
+loadPlayerAnimations();
 
 // Weapon aligned so that when rightArmPivot rotates +PI/2 forward, gun barrel points straight along -Z
 const weaponGroup = new THREE.Group();
@@ -1089,7 +1272,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v16.2',
+    version: 'v16.3',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -1347,6 +1530,10 @@ let extrasDragging = false;
 let extrasDragLastX = 0;
 
 function clearExtrasModel() {
+  if (activeExtrasPreview?.mixer && activeExtrasPreview?.root) {
+    activeExtrasPreview.mixer.stopAllAction();
+    activeExtrasPreview.mixer.uncacheRoot(activeExtrasPreview.root);
+  }
   if (activeExtrasPreview?.root) {
     activeExtrasPreview.root.traverse((obj) => {
       if (obj.isMesh && obj.material) {
@@ -1378,7 +1565,15 @@ function clonePlayerPreview() {
     });
     const rig = buildPlayerRig(clone);
     applyPlayerIdlePose(rig);
-    return { root: clone, rig, hasFbx: true };
+    let previewMixer = null;
+    if (loadedAnimGlbs.idle) {
+      const idleClip = retargetClipToMixamo(loadedAnimGlbs.idle.scene, loadedAnimGlbs.idle.clip, clone, 'idle');
+      if (idleClip.tracks.length > 0) {
+        previewMixer = new THREE.AnimationMixer(clone);
+        previewMixer.clipAction(idleClip).play();
+      }
+    }
+    return { root: clone, rig, mixer: previewMixer, hasFbx: true };
   }
 
   const clone = playerGroup.clone(true);
@@ -1654,6 +1849,14 @@ function resetGame() {
   ui.showMissionComplete(false);
   ui.setDamageVignette(0);
   audio.stopTension?.();
+  if (playerMixer) {
+    playerMixer.stopAllAction();
+    playerAnimState = null;
+    playerAnimSpeed = 0;
+    lastMoveF = 0;
+    lastMoveR = 0;
+    if (playerActions.idle) setPlayerAnimState('idle');
+  }
   ui.updateStartRecord?.(records);
 }
 
@@ -2552,7 +2755,11 @@ function animate(now) {
     if (!extrasDragging) {
       extrasTurntable.rotation.y += dt * 0.48;
     }
-    enemyManager.animatePreviewRig?.(activeExtrasPreview, now * 0.001);
+    if (activeExtrasPreview?.mixer) {
+      activeExtrasPreview.mixer.update(Math.min(0.05, dt));
+    } else {
+      enemyManager.animatePreviewRig?.(activeExtrasPreview, now * 0.001);
+    }
     renderer.render(extrasScene, extrasCamera);
     return;
   }
@@ -2658,6 +2865,8 @@ function animate(now) {
     if (keys[kb.backward]) inF -= 1;
     if (keys[kb.right]) inR += 1;
     if (keys[kb.left]) inR -= 1;
+    lastMoveF = inF;
+    lastMoveR = inR;
 
     if (inF !== 0 || inR !== 0) {
       moving = true;
@@ -2730,41 +2939,77 @@ function animate(now) {
   );
 
   if (playerRig && playerRig.hasBones) {
-    // Lock horizontal hips root motion so visual stays locked to collider
-    if (playerRig.hips) {
-      const bounce = Math.abs(Math.sin(walkCycle)) * 0.032 * playerAnimSpeed;
-      playerRig.hips.bone.position.set(
-        playerRig.hips.restPos.x,
-        playerRig.hips.restPos.y + bounce,
-        playerRig.hips.restPos.z
-      );
+    const desiredClip = dodgeTimer > 0
+      ? 'dodge'
+      : moving && sprinting
+      ? 'run'
+      : moving && lastMoveF < 0
+      ? 'walk_back'
+      : moving && lastMoveF === 0 && lastMoveR < 0
+      ? 'strafe_left'
+      : moving && lastMoveF === 0 && lastMoveR > 0
+      ? 'strafe_right'
+      : moving
+      ? 'walk'
+      : 'idle';
+
+    if (playerMixer && Object.keys(playerActions).length > 0) {
+      setPlayerAnimState(desiredClip);
+      playerMixer.update(animDt);
+      // Lock horizontal hips position so root motion NEVER desyncs player collider
+      if (playerRig.hips) {
+        playerRig.hips.bone.position.x = playerRig.hips.restPos.x;
+        playerRig.hips.bone.position.z = playerRig.hips.restPos.z;
+      }
+      // Upper-arm override only while aiming or slashing with knife (keeps laser/weapon aligned)
+      const slashSin = knifeSwingTimer > 0 ? Math.sin((knifeSwingTimer / 0.25) * Math.PI) : 0;
+      if (isAiming || slashSin > 0) {
+        const drop = playerRig.armDrop;
+        const rightPitch = isAiming ? 1.48 - pitch * 0.7 - recoilPitch * 1.4 : 1.15 + slashSin * 0.9;
+        setPlayerBoneOffsets(playerRig.rightArm, rightPitch, 0, -drop);
+        setPlayerBoneOffsets(playerRig.rightForeArm, isAiming ? 0.18 : 0.45 + slashSin * 0.3, 0, 0);
+        if (isAiming) {
+          setPlayerBoneOffsets(playerRig.leftArm, 0.65, 0, drop);
+          setPlayerBoneOffsets(playerRig.leftForeArm, 0.72, 0, 0);
+        }
+      }
+    } else {
+      // Automatic procedural fallback if GLB clips are still loading or unavailable
+      if (playerRig.hips) {
+        const bounce = Math.abs(Math.sin(walkCycle)) * 0.032 * playerAnimSpeed;
+        playerRig.hips.bone.position.set(
+          playerRig.hips.restPos.x,
+          playerRig.hips.restPos.y + bounce,
+          playerRig.hips.restPos.z
+        );
+      }
+      const stride = Math.sin(walkCycle) * (0.04 + 0.52 * playerAnimSpeed);
+      setPlayerBoneOffsets(playerRig.leftUpLeg, stride, 0, 0);
+      setPlayerBoneOffsets(playerRig.rightUpLeg, -stride, 0, 0);
+      setPlayerBoneOffsets(playerRig.leftLeg, -Math.max(0, Math.cos(walkCycle)) * (0.04 + 0.58 * playerAnimSpeed), 0, 0);
+      setPlayerBoneOffsets(playerRig.rightLeg, -Math.max(0, -Math.cos(walkCycle)) * (0.04 + 0.58 * playerAnimSpeed), 0, 0);
+
+      const breath = Math.sin(shipTime * 2.1) * 0.025;
+      const lean = dodgeTimer > 0 ? -0.24 : sprinting ? -0.14 : isAiming ? -0.06 : -0.02;
+      const twist = Math.sin(walkCycle) * 0.08 * playerAnimSpeed;
+      setPlayerBoneOffsets(playerRig.spine, lean + breath, twist, 0);
+      setPlayerBoneOffsets(playerRig.spine1, lean * 0.5 + breath * 0.5, twist * 0.5, 0);
+      setPlayerBoneOffsets(playerRig.head, -lean * 0.35, 0, 0);
+
+      const drop = playerRig.armDrop;
+      const armSwing = Math.sin(walkCycle) * (0.08 + 0.38 * playerAnimSpeed);
+      setPlayerBoneOffsets(playerRig.leftArm, isAiming ? 0.65 : 0.14 - armSwing, 0, drop);
+      setPlayerBoneOffsets(playerRig.leftForeArm, isAiming ? 0.72 : 0.36, 0, 0);
+
+      const slashSin = knifeSwingTimer > 0 ? Math.sin((knifeSwingTimer / 0.25) * Math.PI) : 0;
+      const rightPitch = isAiming
+        ? 1.48 - pitch * 0.7 - recoilPitch * 1.4
+        : slashSin > 0
+        ? 1.15 + slashSin * 0.9
+        : 0.28 + armSwing;
+      setPlayerBoneOffsets(playerRig.rightArm, rightPitch, 0, -drop);
+      setPlayerBoneOffsets(playerRig.rightForeArm, isAiming ? 0.18 : 0.45 + slashSin * 0.3, 0, 0);
     }
-    const stride = Math.sin(walkCycle) * (0.04 + 0.52 * playerAnimSpeed);
-    setPlayerBoneOffsets(playerRig.leftUpLeg, stride, 0, 0);
-    setPlayerBoneOffsets(playerRig.rightUpLeg, -stride, 0, 0);
-    setPlayerBoneOffsets(playerRig.leftLeg, -Math.max(0, Math.cos(walkCycle)) * (0.04 + 0.58 * playerAnimSpeed), 0, 0);
-    setPlayerBoneOffsets(playerRig.rightLeg, -Math.max(0, -Math.cos(walkCycle)) * (0.04 + 0.58 * playerAnimSpeed), 0, 0);
-
-    const breath = Math.sin(shipTime * 2.1) * 0.025;
-    const lean = dodgeTimer > 0 ? -0.24 : sprinting ? -0.14 : isAiming ? -0.06 : -0.02;
-    const twist = Math.sin(walkCycle) * 0.08 * playerAnimSpeed;
-    setPlayerBoneOffsets(playerRig.spine, lean + breath, twist, 0);
-    setPlayerBoneOffsets(playerRig.spine1, lean * 0.5 + breath * 0.5, twist * 0.5, 0);
-    setPlayerBoneOffsets(playerRig.head, -lean * 0.35, 0, 0);
-
-    const drop = playerRig.armDrop;
-    const armSwing = Math.sin(walkCycle) * (0.08 + 0.38 * playerAnimSpeed);
-    setPlayerBoneOffsets(playerRig.leftArm, isAiming ? 0.65 : 0.14 - armSwing, 0, drop);
-    setPlayerBoneOffsets(playerRig.leftForeArm, isAiming ? 0.72 : 0.36, 0, 0);
-
-    const slashSin = knifeSwingTimer > 0 ? Math.sin((knifeSwingTimer / 0.25) * Math.PI) : 0;
-    const rightPitch = isAiming
-      ? 1.48 - pitch * 0.7 - recoilPitch * 1.4
-      : slashSin > 0
-      ? 1.15 + slashSin * 0.9
-      : 0.28 + armSwing;
-    setPlayerBoneOffsets(playerRig.rightArm, rightPitch, 0, -drop);
-    setPlayerBoneOffsets(playerRig.rightForeArm, isAiming ? 0.18 : 0.45 + slashSin * 0.3, 0, 0);
   }
 
   // Timers
@@ -3247,6 +3492,17 @@ Object.defineProperty(window, '__COLD_CARGO__', {
         sampleLegRot: playerRig?.leftUpLeg
           ? [playerRig.leftUpLeg.bone.quaternion.x, playerRig.leftUpLeg.bone.quaternion.y, playerRig.leftUpLeg.bone.quaternion.z, playerRig.leftUpLeg.bone.quaternion.w].map((n) => Number(n.toFixed(4)))
           : null,
+      },
+      playerAnim: {
+        activeState: playerAnimState || 'procedural',
+        loadedClips: Object.keys(playerActions),
+        usingMixer: Boolean(playerMixer && playerAnimState && playerActions[playerAnimState]),
+        hipsLocalXZ: playerRig?.hips
+          ? [
+              Number((playerRig.hips.bone.position.x - playerRig.hips.restPos.x).toFixed(4)),
+              Number((playerRig.hips.bone.position.z - playerRig.hips.restPos.z).toFixed(4)),
+            ]
+          : [0, 0],
       },
       extrasOpen,
       creditsOpen: ui.isCreditsOpen?.() || false,

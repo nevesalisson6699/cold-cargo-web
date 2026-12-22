@@ -1,7 +1,7 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + Rigged PSX FBX models
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { createCharacterTexturePack } from './textures.js?v=11';
+import { createCharacterTexturePack } from './textures.js?v=12';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -339,14 +339,14 @@ export function createEnemyManager({
       const texLoader = new THREE.TextureLoader();
 
       for (const [archetype, spec] of Object.entries(ENEMY_MODEL_SPECS)) {
-        const tex = texLoader.load(spec.tex + '?v=11');
+        const tex = texLoader.load(spec.tex + '?v=12');
         if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
         tex.flipY = true;
         tex.anisotropy = 4;
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
 
-        fetch(spec.fbx + '?v=11')
+        fetch(spec.fbx + '?v=12')
           .then((res) => {
             if (!res.ok) throw new Error('FBX HTTP ' + res.status);
             return res.arrayBuffer();
