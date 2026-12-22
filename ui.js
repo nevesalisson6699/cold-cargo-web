@@ -1,12 +1,87 @@
 // UI & Modal Manager: Start Menu, Pause, Remappable Controls, Audio/Graphics Settings,
 // Inventory, Safe Keypad, Fuse Panel, HUD, Game Over, Mission Complete & Local Records
 
-import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=8';
+import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=9';
 
 const GFX_STORAGE_KEY = 'cold_cargo_gfx_v1';
 const CONTROLS_STORAGE_KEY = 'cold_cargo_controls_v1';
 const RECORDS_STORAGE_KEY = 'cold_cargo_records_v1';
 const DIFFICULTY_STORAGE_KEY = 'cold_cargo_difficulty_v1';
+export const SAVES_STORAGE_KEY = 'cold_cargo_saves_v1';
+export const SAVE_SLOT_IDS = ['autosave', 'slot1', 'slot2', 'slot3'];
+
+const SLOT_LABELS = {
+  autosave: 'AUTOSAVE',
+  slot1: 'SLOT 1',
+  slot2: 'SLOT 2',
+  slot3: 'SLOT 3',
+};
+
+export function loadAllSaves() {
+  const result = { autosave: null, slot1: null, slot2: null, slot3: null };
+  try {
+    const raw = localStorage.getItem(SAVES_STORAGE_KEY);
+    if (!raw) return result;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return result;
+    for (const id of SAVE_SLOT_IDS) {
+      const entry = parsed[id];
+      if (entry && typeof entry === 'object' && entry.player && Number.isFinite(entry.timestamp)) {
+        result[id] = entry;
+      }
+    }
+    return result;
+  } catch {
+    return result;
+  }
+}
+
+export function saveSlotData(slotId, payload) {
+  if (!SAVE_SLOT_IDS.includes(slotId)) return loadAllSaves();
+  const all = loadAllSaves();
+  all[slotId] = payload;
+  try {
+    localStorage.setItem(SAVES_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore storage quota/access errors
+  }
+  return all;
+}
+
+export function deleteSlotData(slotId) {
+  if (!SAVE_SLOT_IDS.includes(slotId)) return loadAllSaves();
+  const all = loadAllSaves();
+  all[slotId] = null;
+  try {
+    localStorage.setItem(SAVES_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore storage errors
+  }
+  return all;
+}
+
+export function getLatestSaveSlot() {
+  const all = loadAllSaves();
+  let best = null;
+  for (const id of SAVE_SLOT_IDS) {
+    const entry = all[id];
+    if (!entry) continue;
+    if (!best || entry.timestamp > best.data.timestamp) {
+      best = { slotId: id, data: entry };
+    }
+  }
+  return best;
+}
+
+function formatSaveTimestamp(ts) {
+  if (!Number.isFinite(ts)) return '--/-- --:--';
+  const d = new Date(ts);
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm} ${hh}:${mi}`;
+}
 
 export const DIFFICULTY_PRESETS = {
   easy: {
@@ -138,21 +213,30 @@ export function cloneDefaultControls() {
 export function loadGraphicsSettings() {
   try {
     const raw = localStorage.getItem(GFX_STORAGE_KEY);
-    if (!raw) return { quality: 'medium', shipBob: true };
+    if (!raw) return { quality: 'medium', shipBob: true, brightness: 1.12 };
     const parsed = JSON.parse(raw);
     const quality = ['low', 'medium', 'high'].includes(parsed.quality) ? parsed.quality : 'medium';
     const shipBob = typeof parsed.shipBob === 'boolean' ? parsed.shipBob : true;
-    return { quality, shipBob };
+    const brightness =
+      typeof parsed.brightness === 'number' && Number.isFinite(parsed.brightness)
+        ? Math.min(1.6, Math.max(0.7, Math.round(parsed.brightness * 20) / 20))
+        : 1.12;
+    return { quality, shipBob, brightness };
   } catch {
-    return { quality: 'medium', shipBob: true };
+    return { quality: 'medium', shipBob: true, brightness: 1.12 };
   }
 }
 
 export function saveGraphicsSettings(settings) {
   try {
+    const brightness =
+      typeof settings.brightness === 'number' && Number.isFinite(settings.brightness)
+        ? Math.min(1.6, Math.max(0.7, Number(settings.brightness.toFixed(2))))
+        : 1.12;
     localStorage.setItem(GFX_STORAGE_KEY, JSON.stringify({
       quality: settings.quality,
       shipBob: Boolean(settings.shipBob),
+      brightness,
     }));
   } catch {
     // Ignore storage errors
@@ -260,7 +344,15 @@ function formatTime(sec) {
 export function createUI({
   controls,
   difficulty = 'normal',
+  qaMode = false,
   onStart,
+  onContinue,
+  onSaveToSlot,
+  onLoadFromSlot,
+  onDeleteSlot,
+  onOpenExtras,
+  onCloseExtras,
+  onExtrasStep,
   onResume,
   onRestart,
   onReturnToMenu,
@@ -278,13 +370,32 @@ export function createUI({
   const elHud = document.getElementById('hud');
   const elStartMenu = document.getElementById('start-menu');
   const elStartRecord = document.getElementById('start-record');
+  const elBtnContinue = document.getElementById('btn-continue');
+  const elContinueMeta = document.getElementById('continue-meta');
+  const elNewGameConfirm = document.getElementById('new-game-confirm');
   const elBossHud = document.getElementById('boss-hud');
   const elBossHpFill = document.getElementById('boss-hp-fill');
   const elPauseMenu = document.getElementById('pause-menu');
+  const elOptionsNavTabs = document.getElementById('options-nav-tabs');
+  const elOptTabBtns = Array.from(document.querySelectorAll('#options-nav-tabs .opt-tab-btn'));
   const elPauseMain = document.getElementById('pause-main');
   const elPauseControls = document.getElementById('pause-controls');
   const elPauseAudio = document.getElementById('pause-audio');
   const elPauseGraphics = document.getElementById('pause-graphics');
+
+  const elSaveLoadModal = document.getElementById('save-load-modal');
+  const elSaveLoadTitle = document.getElementById('save-load-title');
+  const elSaveLoadNotice = document.getElementById('save-load-notice');
+  const elSaveSlotsList = document.getElementById('save-slots-list');
+
+  const elExtrasOverlay = document.getElementById('extras-overlay');
+  const elExtrasStage = document.getElementById('extras-stage');
+  const elExtrasCategory = document.getElementById('extras-category');
+  const elExtrasName = document.getElementById('extras-name');
+  const elExtrasDesc = document.getElementById('extras-desc');
+  const elExtrasCounter = document.getElementById('extras-counter');
+
+  const elCreditsOverlay = document.getElementById('credits-overlay');
 
   const elInventoryModal = document.getElementById('inventory-modal');
   const elInventoryGrid = document.getElementById('inventory-grid');
@@ -383,6 +494,8 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   // Graphics controls
   const elGfxQuality = document.getElementById('gfx-quality');
   const elGfxShipBob = document.getElementById('gfx-ship-bob');
+  const elGfxBrightness = document.getElementById('gfx-brightness');
+  const elGfxBrightnessVal = document.getElementById('gfx-brightness-val');
 
   // Controls panel elements
   const elRebindList = document.getElementById('rebind-list');
@@ -406,6 +519,8 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   };
 
   let pauseOpenedFromStart = false;
+  let saveLoadMode = 'load';
+  let saveLoadFromStart = false;
   let listeningAction = null;
   let noticeTimeout = null;
   let hitmarkerTimeout = null;
@@ -549,7 +664,161 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     elPauseControls.classList.toggle('hidden', tab !== 'controls');
     elPauseAudio.classList.toggle('hidden', tab !== 'audio');
     elPauseGraphics.classList.toggle('hidden', tab !== 'graphics');
+    for (const btn of elOptTabBtns) {
+      btn.classList.toggle('active', btn.dataset.optTab === tab);
+    }
     if (tab === 'controls') syncControlsUI();
+  }
+
+  function refreshContinueButton() {
+    if (!elBtnContinue) return;
+    const latest = getLatestSaveSlot();
+    if (latest) {
+      elBtnContinue.disabled = false;
+      const sec = latest.data.sector ? `Setor ${latest.data.sector}` : 'Setor ?';
+      const fl = Number.isFinite(latest.data.floor) ? `Nível ${latest.data.floor}` : 'Nível 0';
+      if (elContinueMeta) {
+        elContinueMeta.textContent = `${SLOT_LABELS[latest.slotId]} • ${sec} (${fl}) • ${formatSaveTimestamp(latest.data.timestamp)}`;
+      }
+    } else {
+      elBtnContinue.disabled = true;
+      if (elContinueMeta) elContinueMeta.textContent = 'Sem progresso salvo';
+    }
+  }
+  refreshContinueButton();
+
+  function showSaveLoadNotice(msg) {
+    if (!elSaveLoadNotice) return;
+    elSaveLoadNotice.textContent = msg || '';
+  }
+
+  function renderSaveSlots() {
+    if (!elSaveSlotsList) return;
+    elSaveSlotsList.innerHTML = '';
+    const all = loadAllSaves();
+    for (const slotId of SAVE_SLOT_IDS) {
+      const data = all[slotId];
+      const isAuto = slotId === 'autosave';
+      const card = document.createElement('div');
+      card.className = 'save-slot-card' + (isAuto ? ' autosave' : '') + (data ? ' filled' : '');
+
+      const info = document.createElement('div');
+      info.className = 'save-slot-info';
+      const title = document.createElement('div');
+      title.className = 'save-slot-title';
+      title.textContent = SLOT_LABELS[slotId] + (isAuto ? ' (Automático)' : '');
+      const meta = document.createElement('div');
+      meta.className = 'save-slot-meta';
+      if (data) {
+        const hp = Math.max(0, Math.round(data.player?.hp ?? 0));
+        const sec = data.sector ? `Setor ${data.sector}` : 'Setor ?';
+        const fl = Number.isFinite(data.floor) ? `Nível ${data.floor}` : 'Nível 0';
+        const t = formatTime(data.stats?.timeSec ?? 0);
+        meta.textContent = `${sec} • ${fl} • HP ${hp} • ${t} • ${formatSaveTimestamp(data.timestamp)}`;
+      } else {
+        meta.textContent = isAuto ? 'Nenhum autosave registrado' : 'Slot vazio';
+      }
+      info.appendChild(title);
+      info.appendChild(meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'save-slot-actions';
+      if (saveLoadMode === 'save') {
+        if (!isAuto) {
+          const btnSave = document.createElement('button');
+          btnSave.type = 'button';
+          btnSave.className = 'btn-primary';
+          btnSave.textContent = data ? 'SOBRESCREVER' : 'SALVAR';
+          btnSave.addEventListener('click', () => {
+            onSaveToSlot?.(slotId);
+            showSaveLoadNotice(`Jogo salvo em ${SLOT_LABELS[slotId]}.`);
+            renderSaveSlots();
+            refreshContinueButton();
+          });
+          actions.appendChild(btnSave);
+        }
+      } else if (data) {
+        const btnLoad = document.createElement('button');
+        btnLoad.type = 'button';
+        btnLoad.className = 'btn-primary';
+        btnLoad.textContent = 'CARREGAR';
+        btnLoad.addEventListener('click', () => {
+          closeSaveLoadModal(false);
+          onLoadFromSlot?.(slotId);
+        });
+        actions.appendChild(btnLoad);
+      }
+
+      if (data) {
+        const btnDel = document.createElement('button');
+        btnDel.type = 'button';
+        btnDel.className = 'btn-danger';
+        btnDel.textContent = 'APAGAR';
+        btnDel.addEventListener('click', () => {
+          onDeleteSlot?.(slotId);
+          showSaveLoadNotice(`${SLOT_LABELS[slotId]} apagado.`);
+          renderSaveSlots();
+          refreshContinueButton();
+        });
+        actions.appendChild(btnDel);
+      }
+
+      card.appendChild(info);
+      card.appendChild(actions);
+      elSaveSlotsList.appendChild(card);
+    }
+  }
+
+  function openSaveLoadModal(mode = 'load', fromStart = false) {
+    if (!elSaveLoadModal) return;
+    saveLoadMode = mode === 'save' ? 'save' : 'load';
+    saveLoadFromStart = Boolean(fromStart);
+    if (elSaveLoadTitle) {
+      elSaveLoadTitle.textContent = saveLoadMode === 'save' ? 'SALVAR JOGO' : 'CARREGAR JOGO';
+    }
+    showSaveLoadNotice('');
+    renderSaveSlots();
+    if (saveLoadFromStart) {
+      elStartMenu.classList.add('hidden');
+    } else {
+      elPauseMenu.classList.add('hidden');
+    }
+    elSaveLoadModal.classList.remove('hidden');
+  }
+
+  function closeSaveLoadModal(restoreParent = true) {
+    if (!elSaveLoadModal) return;
+    elSaveLoadModal.classList.add('hidden');
+    if (restoreParent) {
+      if (saveLoadFromStart) {
+        elStartMenu.classList.remove('hidden');
+        refreshContinueButton();
+      } else {
+        elPauseMenu.classList.remove('hidden');
+        showPauseTab('main');
+      }
+    }
+  }
+
+  function showExtras(visible) {
+    elExtrasOverlay?.classList.toggle('hidden', !visible);
+  }
+
+  function updateExtrasInfo({ name, category, desc, index, total }) {
+    if (elExtrasName) elExtrasName.textContent = name || '';
+    if (elExtrasCategory) elExtrasCategory.textContent = category || '';
+    if (elExtrasDesc) elExtrasDesc.textContent = desc || '';
+    if (elExtrasCounter) elExtrasCounter.textContent = `${index} / ${total}`;
+  }
+
+  function showCredits(visible) {
+    elCreditsOverlay?.classList.toggle('hidden', !visible);
+    if (visible) {
+      elStartMenu.classList.add('hidden');
+    } else {
+      elStartMenu.classList.remove('hidden');
+      refreshContinueButton();
+    }
   }
 
   function updateStartRecord(rec) {
@@ -578,24 +847,32 @@ const elWeaponSlots = document.getElementById('weapon-slots');
 
   function showStartMenu(visible) {
     elStartMenu.classList.toggle('hidden', !visible);
+    elNewGameConfirm?.classList.add('hidden');
     if (visible) {
       elHud.classList.add('hidden');
+      elExtrasOverlay?.classList.add('hidden');
+      elCreditsOverlay?.classList.add('hidden');
+      elSaveLoadModal?.classList.add('hidden');
       updateStartRecord();
+      refreshContinueButton();
     }
   }
 
   function showPauseMenu(visible, tab = 'main', fromStart = false) {
     if (visible) {
       pauseOpenedFromStart = Boolean(fromStart);
+      elOptionsNavTabs?.classList.toggle('hidden', !pauseOpenedFromStart);
       elPauseMenu.classList.remove('hidden');
       showPauseTab(tab);
     } else {
       listeningAction = null;
       showControlsNotice('');
+      elOptionsNavTabs?.classList.add('hidden');
       elPauseMenu.classList.add('hidden');
       if (pauseOpenedFromStart) {
         pauseOpenedFromStart = false;
         elStartMenu.classList.remove('hidden');
+        refreshContinueButton();
       }
     }
   }
@@ -641,6 +918,11 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     if (gfxSettings) {
       elGfxQuality.value = gfxSettings.quality;
       elGfxShipBob.checked = Boolean(gfxSettings.shipBob);
+      if (elGfxBrightness) {
+        const b = Number.isFinite(gfxSettings.brightness) ? gfxSettings.brightness : 1.12;
+        elGfxBrightness.value = String(b);
+        if (elGfxBrightnessVal) elGfxBrightnessVal.textContent = `${b.toFixed(2)}x`;
+      }
     }
     syncControlsUI();
   }
@@ -836,6 +1118,7 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     elNoteReaderModal?.classList.add('hidden');
     elKeypadModal.classList.add('hidden');
     elFuseModal.classList.add('hidden');
+    elSaveLoadModal?.classList.add('hidden');
   }
 
   function openMap(objectiveText = '') {
@@ -853,8 +1136,11 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   function isNoteReaderOpen() { return elNoteReaderModal ? !elNoteReaderModal.classList.contains('hidden') : false; }
   function isKeypadOpen() { return !elKeypadModal.classList.contains('hidden'); }
   function isFuseOpen() { return !elFuseModal.classList.contains('hidden'); }
+  function isSaveLoadOpen() { return elSaveLoadModal ? !elSaveLoadModal.classList.contains('hidden') : false; }
+  function isExtrasOpen() { return elExtrasOverlay ? !elExtrasOverlay.classList.contains('hidden') : false; }
+  function isCreditsOpen() { return elCreditsOverlay ? !elCreditsOverlay.classList.contains('hidden') : false; }
   function isPauseOpen() { return !elPauseMenu.classList.contains('hidden'); }
-  function isModalOpen() { return isInventoryOpen() || isMapOpen() || isNoteReaderOpen() || isKeypadOpen() || isFuseOpen(); }
+  function isModalOpen() { return isInventoryOpen() || isMapOpen() || isNoteReaderOpen() || isKeypadOpen() || isFuseOpen() || isSaveLoadOpen(); }
 
   // -------------------------------------------------------------------------
   // HUD Feedback
@@ -977,13 +1263,64 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   // -------------------------------------------------------------------------
   // Event Listeners
   // -------------------------------------------------------------------------
-  document.getElementById('btn-start').addEventListener('click', () => onStart?.());
-  document.getElementById('btn-start-settings').addEventListener('click', () => {
-    elStartMenu.classList.add('hidden');
-    showPauseMenu(true, 'controls', true);
+  // Start Menu buttons
+  elBtnContinue?.addEventListener('click', () => {
+    if (getLatestSaveSlot()) onContinue?.();
   });
+  document.getElementById('btn-start').addEventListener('click', () => {
+    if (!qaMode && getLatestSaveSlot() && elNewGameConfirm) {
+      elNewGameConfirm.classList.remove('hidden');
+      return;
+    }
+    elNewGameConfirm?.classList.add('hidden');
+    onStart?.();
+  });
+  document.getElementById('btn-confirm-new-game')?.addEventListener('click', () => {
+    elNewGameConfirm?.classList.add('hidden');
+    onStart?.();
+  });
+  document.getElementById('btn-cancel-new-game')?.addEventListener('click', () => {
+    elNewGameConfirm?.classList.add('hidden');
+  });
+  document.getElementById('btn-load-menu')?.addEventListener('click', () => {
+    elNewGameConfirm?.classList.add('hidden');
+    openSaveLoadModal('load', true);
+  });
+  document.getElementById('btn-start-settings').addEventListener('click', () => {
+    elNewGameConfirm?.classList.add('hidden');
+    elStartMenu.classList.add('hidden');
+    showPauseMenu(true, 'audio', true);
+  });
+  document.getElementById('btn-extras')?.addEventListener('click', () => {
+    elNewGameConfirm?.classList.add('hidden');
+    elStartMenu.classList.add('hidden');
+    showExtras(true);
+    onOpenExtras?.();
+  });
+  document.getElementById('btn-credits')?.addEventListener('click', () => {
+    elNewGameConfirm?.classList.add('hidden');
+    showCredits(true);
+  });
+  document.getElementById('btn-credits-back')?.addEventListener('click', () => {
+    showCredits(false);
+  });
+  document.getElementById('btn-extras-prev')?.addEventListener('click', () => onExtrasStep?.(-1));
+  document.getElementById('btn-extras-next')?.addEventListener('click', () => onExtrasStep?.(1));
+  document.getElementById('btn-extras-back')?.addEventListener('click', () => {
+    showExtras(false);
+    elStartMenu.classList.remove('hidden');
+    refreshContinueButton();
+    onCloseExtras?.();
+  });
+  document.getElementById('btn-close-save-load')?.addEventListener('click', () => closeSaveLoadModal(true));
+
+  for (const btn of elOptTabBtns) {
+    btn.addEventListener('click', () => showPauseTab(btn.dataset.optTab));
+  }
 
   document.getElementById('btn-resume').addEventListener('click', () => onResume?.());
+  document.getElementById('btn-tab-save')?.addEventListener('click', () => openSaveLoadModal('save', false));
+  document.getElementById('btn-tab-load-pause')?.addEventListener('click', () => openSaveLoadModal('load', false));
   document.getElementById('btn-tab-controls').addEventListener('click', () => showPauseTab('controls'));
   document.getElementById('btn-tab-audio').addEventListener('click', () => showPauseTab('audio'));
   document.getElementById('btn-tab-graphics').addEventListener('click', () => showPauseTab('graphics'));
@@ -1018,13 +1355,17 @@ const elWeaponSlots = document.getElementById('weapon-slots');
 
   // Graphics controls
   const emitGfx = () => {
+    const brightness = elGfxBrightness ? Number(elGfxBrightness.value) : 1.12;
+    if (elGfxBrightnessVal) elGfxBrightnessVal.textContent = `${brightness.toFixed(2)}x`;
     onGraphicsChange?.({
       quality: elGfxQuality.value,
       shipBob: elGfxShipBob.checked,
+      brightness,
     });
   };
   elGfxQuality.addEventListener('change', emitGfx);
   elGfxShipBob.addEventListener('change', emitGfx);
+  elGfxBrightness?.addEventListener('input', emitGfx);
 
   // Mouse controls
   elMouseSensitivity?.addEventListener('input', () => {
@@ -1105,11 +1446,17 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   updateControlsHints();
 
   return {
-    el: { minimap: elMinimap, radar: elRadar, fullMap: elFullMap },
+    el: { minimap: elMinimap, radar: elRadar, fullMap: elFullMap, extrasStage: elExtrasStage },
     syncSettingsUI,
     syncControlsUI,
     syncDifficultyUI,
     showStartMenu,
+    refreshContinueButton,
+    openSaveLoadModal,
+    closeSaveLoadModal,
+    showExtras,
+    updateExtrasInfo,
+    showCredits,
     updateStartRecord,
     updateBossHUD,
     showPauseMenu,
@@ -1141,6 +1488,9 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     isNoteReaderOpen,
     isKeypadOpen,
     isFuseOpen,
+    isSaveLoadOpen,
+    isExtrasOpen,
+    isCreditsOpen,
     isPauseOpen,
     isModalOpen,
     setDamageVignette,

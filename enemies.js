@@ -1,7 +1,7 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + Rigged PSX FBX models
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { createCharacterTexturePack } from './textures.js?v=8';
+import { createCharacterTexturePack } from './textures.js?v=9';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -326,14 +326,14 @@ export function createEnemyManager({
       const texLoader = new THREE.TextureLoader();
 
       for (const [archetype, spec] of Object.entries(ENEMY_MODEL_SPECS)) {
-        const tex = texLoader.load(spec.tex + '?v=8');
+        const tex = texLoader.load(spec.tex + '?v=9');
         if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
         tex.flipY = true;
         tex.anisotropy = 4;
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
 
-        fetch(spec.fbx + '?v=8')
+        fetch(spec.fbx + '?v=9')
           .then((res) => {
             if (!res.ok) throw new Error('FBX HTTP ' + res.status);
             return res.arrayBuffer();
@@ -1634,6 +1634,72 @@ export function createEnemyManager({
     }
   }
 
+  function clonePreviewModel(archetype) {
+    const tpl = enemyModelTemplates[archetype];
+    if (tpl && tpl.wrapper) {
+      const clone = SkeletonUtils.clone(tpl.wrapper);
+      clone.traverse((child) => {
+        if (!child.isMesh) return;
+        const clonedMat = child.material.clone();
+        clonedMat.emissive = new THREE.Color(0x000000);
+        child.material = clonedMat;
+        child.castShadow = true;
+        child.receiveShadow = true;
+        if (child.isSkinnedMesh) child.frustumCulled = false;
+      });
+      const rig = buildRigBinding(clone);
+      if (rig?.hasBones) {
+        setBoneOffsets(rig.leftArm, 0.14, 0, rig.armDrop);
+        setBoneOffsets(rig.rightArm, 0.14, 0, -rig.armDrop);
+        setBoneOffsets(rig.leftForeArm, 0.34, 0, 0);
+        setBoneOffsets(rig.rightForeArm, 0.34, 0, 0);
+      }
+      return { root: clone, rig, hasFbx: true };
+    }
+
+    // Lightweight procedural fallback if FBX template is still loading
+    const fallback = new THREE.Group();
+    const isRunner = archetype === 'runner';
+    const isBoss = archetype === 'boss';
+    const isBrute = archetype === 'brute';
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: isBoss ? 0x4a1f24 : isRunner ? 0x263228 : 0x626e58,
+      roughness: 0.9,
+      metalness: 0.05,
+    });
+    if (isRunner) {
+      const shell = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), bodyMat);
+      shell.scale.set(0.95, 0.56, 1.25);
+      shell.position.y = 0.42;
+      fallback.add(shell);
+    } else {
+      const sc = isBoss ? 1.55 : isBrute ? 1.22 : 1.0;
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * sc, 0.24 * sc, 0.85 * sc, 10), bodyMat);
+      torso.position.y = 1.15 * sc;
+      fallback.add(torso);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.22 * sc, 12, 10), crateArmorMat.clone());
+      head.position.y = 1.75 * sc;
+      fallback.add(head);
+    }
+    return { root: fallback, rig: null, hasFbx: false };
+  }
+
+  function animatePreviewRig(preview, timeSec) {
+    if (!preview || !preview.root) return;
+    if (preview.rig && preview.rig.hasBones) {
+      const rig = preview.rig;
+      const breath = Math.sin(timeSec * 1.9) * 0.045;
+      const sway = Math.sin(timeSec * 0.85) * 0.08;
+      setBoneOffsets(rig.spine, -0.05 + breath, sway * 0.5, 0);
+      setBoneOffsets(rig.spine1, -0.04 + breath * 0.7, sway * 0.35, 0);
+      setBoneOffsets(rig.head, 0.03 + breath * 0.4, Math.sin(timeSec * 0.65) * 0.16, 0);
+      setBoneOffsets(rig.leftArm, 0.14 + breath * 0.4, 0, rig.armDrop);
+      setBoneOffsets(rig.rightArm, 0.14 + breath * 0.4, 0, -rig.armDrop);
+    } else {
+      preview.root.position.y = Math.abs(Math.sin(timeSec * 1.5)) * 0.025;
+    }
+  }
+
   return {
     enemies,
     setDifficulty,
@@ -1649,6 +1715,8 @@ export function createEnemyManager({
     getBossSnapshot,
     getThreatLevel,
     getLoadedEnemyTemplates: () => Object.keys(enemyModelTemplates),
+    clonePreviewModel,
+    animatePreviewRig,
     update,
     reset,
     getDebugSnapshot,

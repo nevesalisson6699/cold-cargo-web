@@ -4,8 +4,8 @@
 // Level 2 (Y=8.4): Captain's Bridge / Passadiço (Panoramic windows, Helm, Console, Distress Radio)
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { WORLD_OBJECT_SPECS } from './puzzles.js?v=8';
-import { createTexturePack } from './textures.js?v=8';
+import { WORLD_OBJECT_SPECS } from './puzzles.js?v=9';
+import { createTexturePack } from './textures.js?v=9';
 
 export const MAP_BOUNDS = { minX: -22, maxX: 22, minZ: -64, maxZ: 34 };
 export const LEVEL_HEIGHTS = [0.0, 4.2, 8.4];
@@ -487,6 +487,22 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     d.statusMat.color.setHex(0x38d964);
   }
 
+  function applyDoorStates(savedDoors) {
+    if (!savedDoors || typeof savedDoors !== 'object') return;
+    for (const [doorId, st] of Object.entries(savedDoors)) {
+      const d = doors[doorId];
+      if (!d || !st || typeof st !== 'object') continue;
+      d.locked = Boolean(st.locked);
+      d.open = !d.locked && Boolean(st.open);
+      d.targetSlide = d.open ? d.width - 0.22 : 0;
+      if (d.isEW) d.panel.position.z = d.targetSlide;
+      else d.panel.position.x = d.targetSlide;
+      d.collider.enabled = !d.open;
+      d.panelMat.color.setHex(d.locked ? 0x8f3a3a : d.open ? 0x3a6b54 : 0x456072);
+      d.statusMat.color.setHex(d.locked ? 0xff2a2a : d.open ? 0x38d964 : 0xf0b429);
+    }
+  }
+
   function addContainer(x, y, z, w, h, d, color) {
     const mat = new THREE.MeshStandardMaterial({
       color,
@@ -804,6 +820,38 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
 
   // Curated Industrial GLB Props (async, zero blocking, silent fallback to procedural geometry)
   let loadedGlbPropsCount = 0;
+  let industrialGlbRoot = null;
+  function cloneIndustrialProp(nodeName = 'Generator', targetHeight = 1.75) {
+    if (!industrialGlbRoot) return null;
+    const src = industrialGlbRoot.getObjectByName(nodeName);
+    if (!src) return null;
+    const clone = src.clone(true);
+    clone.position.set(0, 0, 0);
+    clone.rotation.set(0, 0, 0);
+    clone.scale.set(1, 1, 1);
+    const wrapper = new THREE.Group();
+    wrapper.add(clone);
+    clone.traverse((child) => {
+      if (!child.isMesh) return;
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (child.material) {
+        const cloned = Array.isArray(child.material)
+          ? child.material.map((m) => (m ? m.clone() : m))
+          : child.material.clone();
+        child.material = cloned;
+      }
+    });
+    wrapper.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(clone);
+    const h = Math.max(0.01, box.max.y - box.min.y);
+    const sc = targetHeight / h;
+    clone.scale.setScalar(sc);
+    const center = box.getCenter(new THREE.Vector3());
+    clone.position.set(-center.x * sc, -box.min.y * sc, -center.z * sc);
+    return wrapper;
+  }
+
   function loadIndustrialGlbProps() {
     try {
       const loader = new GLTFLoader();
@@ -811,6 +859,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
         './assets/models/industrial_props.glb',
         (gltf) => {
           const rootScene = gltf.scene;
+          industrialGlbRoot = rootScene;
           const placeGlbProp = (nodeName, x, y, z, targetHeight, rotY = 0) => {
             const src = rootScene.getObjectByName(nodeName);
             if (!src) return;
@@ -1350,6 +1399,8 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     setExtractionBeacon,
     toggleDoor,
     unlockDoor,
+    applyDoorStates,
+    cloneIndustrialProp,
     resetDoorsAndVisuals,
     update,
     updateHelicopter,

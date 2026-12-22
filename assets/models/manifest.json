@@ -1,5 +1,5 @@
 {
-  "version": "v15.1",
+  "version": "v16.0",
   "player": null,
   "defaultPath": "./assets/models/player.glb",
   "industrialProps": "./assets/models/industrial_props.glb",

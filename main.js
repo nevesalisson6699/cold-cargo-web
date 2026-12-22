@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { AudioEngine } from './audio.js?v=8';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=8';
-import { createCharacterTexturePack } from './textures.js?v=8';
+import { AudioEngine } from './audio.js?v=9';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=9';
+import { createCharacterTexturePack } from './textures.js?v=9';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=8';
-import { createEnemyManager } from './enemies.js?v=8';
+} from './puzzles.js?v=9';
+import { createEnemyManager } from './enemies.js?v=9';
 import {
   createUI,
   loadGraphicsSettings,
@@ -23,9 +23,13 @@ import {
   DIFFICULTY_PRESETS,
   loadDifficulty,
   saveDifficulty,
-} from './ui.js?v=8';
+  loadAllSaves,
+  saveSlotData,
+  deleteSlotData,
+  getLatestSaveSlot,
+} from './ui.js?v=9';
 
-console.log('[COLD CARGO] v15.1 — Rigged Animated Enemies');
+console.log('[COLD CARGO] v16.0 — Menu, Saves & Extras 3D');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -154,6 +158,7 @@ function applyGraphicsSettings() {
     flashlight.castShadow = false;
     fog.density = 0.023;
   }
+  renderer.toneMappingExposure = Number.isFinite(graphicsSettings.brightness) ? graphicsSettings.brightness : 1.12;
   shipMap?.setGraphicsQuality(q);
 }
 
@@ -814,8 +819,10 @@ enemyManager.setDifficulty(difficultyPreset);
 const ui = createUI({
   controls: controlSettings,
   difficulty,
+  qaMode,
   onStart: () => {
     audio.ensure();
+    resetGame();
     enemyManager.setDifficulty(difficultyPreset);
     started = true;
     paused = false;
@@ -823,6 +830,19 @@ const ui = createUI({
     ui.showPauseMenu(false);
     startIntro();
   },
+  onContinue: () => {
+    const latest = getLatestSaveSlot();
+    if (latest) loadGameFromSlot(latest.slotId);
+  },
+  onSaveToSlot: (slotId) => saveGameToSlot(slotId, false),
+  onLoadFromSlot: (slotId) => loadGameFromSlot(slotId),
+  onDeleteSlot: (slotId) => {
+    deleteSlotData(slotId);
+    ui.refreshContinueButton?.();
+  },
+  onOpenExtras: () => openExtras(),
+  onCloseExtras: () => closeExtras(),
+  onExtrasStep: (dir) => stepExtras(dir),
   onSkipIntro: () => finishIntro(),
   onResume: () => {
     paused = false;
@@ -852,6 +872,9 @@ const ui = createUI({
   onGraphicsChange: (nextGfx) => {
     graphicsSettings.quality = nextGfx.quality;
     graphicsSettings.shipBob = nextGfx.shipBob;
+    if (Number.isFinite(nextGfx.brightness)) {
+      graphicsSettings.brightness = Math.min(1.6, Math.max(0.7, nextGfx.brightness));
+    }
     saveGraphicsSettings(graphicsSettings);
     applyGraphicsSettings();
   },
@@ -882,6 +905,7 @@ const ui = createUI({
     shipMap.interactables.safe.ledMat.color.setHex(0x38d964);
     audio.playDoor(true);
     ui.showFeedback('CARTÃO DA PONTE +12 MUNIÇÃO!', 'pickup', 1800);
+    autoSaveMilestone();
   },
   onWrongCode: () => {
     audio.playDoor(false);
@@ -894,10 +918,414 @@ const ui = createUI({
     shipMap.interactables.fusePanel.ledMat.color.setHex(0xf0b429);
     audio.playDoor(true);
     ui.showFeedback('FUSÍVEIS ENCAIXADOS! ATIVE O GERADOR.', 'info', 2000);
+    autoSaveMilestone();
   },
 });
 
 ui.syncSettingsUI(audio.getSettings(), graphicsSettings);
+
+// ---------------------------------------------------------------------------
+// Save / Load System (Autosave + 3 Manual Slots, localStorage try/catch)
+// ---------------------------------------------------------------------------
+let lastAutoSaveMs = 0;
+
+function serializeGameState() {
+  saveActiveAmmo();
+  const doorsState = {};
+  for (const [doorId, d] of Object.entries(shipMap.doors)) {
+    doorsState[doorId] = { locked: Boolean(d.locked), open: Boolean(d.open) };
+  }
+  const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
+  return {
+    version: 'v16.0',
+    timestamp: Date.now(),
+    difficulty,
+    sector: currentSector,
+    floor: getFloorLevel(playerGroup.position.y),
+    player: {
+      x: Number(playerGroup.position.x.toFixed(3)),
+      y: Number(playerGroup.position.y.toFixed(3)),
+      z: Number(playerGroup.position.z.toFixed(3)),
+      yaw: Number(yaw.toFixed(4)),
+      pitch: Number(pitch.toFixed(4)),
+      hp: Math.max(1, Math.round(playerHP)),
+      armor: Math.max(0, Math.round(armor)),
+      stamina: Math.max(0, Math.round(stamina)),
+    },
+    weapons: {
+      owned: WEAPON_ORDER.filter((id) => ownedWeapons.has(id)),
+      active: weapon,
+      ammo: Math.max(0, Math.round(ammo)),
+      reserveAmmo: Math.max(0, Math.round(reserveAmmo)),
+      weaponAmmo: JSON.parse(JSON.stringify(weaponAmmo)),
+    },
+    inventory: Array.from(inventory),
+    visitedSectors: Array.from(visitedSectors),
+    collectedPickups,
+    doors: doorsState,
+    flags: {
+      safeUnlocked: Boolean(safeUnlocked),
+      fusesInstalled: Boolean(fusesInstalled),
+      generatorActive: Boolean(generatorActive),
+      bridgeUnlocked: Boolean(bridgeUnlocked),
+      extractionReady: Boolean(extractionReady),
+      heliActive: Boolean(heliActive),
+      heliProgress: Number(heliProgress.toFixed(3)),
+      delayedSpawnCount,
+      bossDefeated: Boolean(bossDefeatedNotified),
+    },
+    stats: {
+      timeSec: Number(stats.timeSec.toFixed(1)),
+      shots: stats.shots,
+      hits: stats.hits,
+      headshots: stats.headshots,
+      kills: stats.kills,
+      itemsFound: stats.itemsFound,
+    },
+  };
+}
+
+function saveGameToSlot(slotId, isAuto = false) {
+  if (!started || gameOver || missionComplete || introActive) return false;
+  if (isAuto && qaMode) return false;
+  if (isAuto) {
+    const nowMs = Date.now();
+    if (nowMs - lastAutoSaveMs < 8000) return false;
+    lastAutoSaveMs = nowMs;
+  }
+  const payload = serializeGameState();
+  saveSlotData(slotId, payload);
+  ui.refreshContinueButton?.();
+  if (isAuto) {
+    ui.showFeedback('AUTO-SALVO', 'info', 900);
+  }
+  return true;
+}
+
+function autoSaveMilestone() {
+  saveGameToSlot('autosave', true);
+}
+
+function loadGameFromSlot(slotId) {
+  const all = loadAllSaves();
+  const data = all[slotId];
+  if (!data || !data.player) return false;
+
+  if (data.difficulty && DIFFICULTY_PRESETS[data.difficulty]) {
+    difficulty = data.difficulty;
+    difficultyPreset = DIFFICULTY_PRESETS[difficulty];
+    saveDifficulty(difficulty);
+    ui.syncDifficultyUI?.(difficulty);
+  }
+
+  resetGame();
+
+  // Player transform & vitals (validated against NaN)
+  const px = Number.isFinite(data.player.x) ? data.player.x : 0;
+  const py = Number.isFinite(data.player.y) ? data.player.y : 0;
+  const pz = Number.isFinite(data.player.z) ? data.player.z : 26;
+  playerGroup.position.set(px, py, pz);
+  shipMap.resolveHorizontalCollision(playerGroup.position, PLAYER_RADIUS);
+  const floorY = shipMap.getFloorHeight(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
+  playerGroup.position.y = Number.isFinite(floorY) ? floorY : 0;
+  yaw = Number.isFinite(data.player.yaw) ? data.player.yaw : 0;
+  pitch = Number.isFinite(data.player.pitch) ? THREE.MathUtils.clamp(data.player.pitch, -0.78, 0.72) : 0.06;
+  playerGroup.rotation.y = yaw;
+
+  playerHP = Number.isFinite(data.player.hp) ? THREE.MathUtils.clamp(data.player.hp, 1, PLAYER_MAX_HP) : PLAYER_MAX_HP;
+  armor = Number.isFinite(data.player.armor) ? THREE.MathUtils.clamp(data.player.armor, 0, PLAYER_MAX_ARMOR) : 0;
+  stamina = Number.isFinite(data.player.stamina) ? THREE.MathUtils.clamp(data.player.stamina, 0, PLAYER_MAX_STAMINA) : PLAYER_MAX_STAMINA;
+  staminaExhausted = false;
+
+  // Weapons & ammo
+  ownedWeapons.clear();
+  ownedWeapons.add('knife');
+  ownedWeapons.add('pistol');
+  if (Array.isArray(data.weapons?.owned)) {
+    for (const wid of data.weapons.owned) {
+      if (WEAPONS[wid]) ownedWeapons.add(wid);
+    }
+  }
+  for (const wid of ['pistol', 'shotgun', 'smg']) {
+    const wa = data.weapons?.weaponAmmo?.[wid];
+    if (wa && Number.isFinite(wa.mag) && Number.isFinite(wa.reserve)) {
+      weaponAmmo[wid] = {
+        mag: Math.max(0, Math.min(WEAPONS[wid].mag, Math.round(wa.mag))),
+        reserve: Math.max(0, Math.round(wa.reserve)),
+      };
+    }
+  }
+  const activeW = data.weapons?.active && ownedWeapons.has(data.weapons.active) ? data.weapons.active : 'pistol';
+  weapon = activeW;
+  applyWeaponModel();
+  if (WEAPONS[activeW]?.mag) {
+    ammo = Number.isFinite(data.weapons?.ammo) ? Math.max(0, Math.round(data.weapons.ammo)) : weaponAmmo[activeW].mag;
+    reserveAmmo = Number.isFinite(data.weapons?.reserveAmmo)
+      ? Math.max(0, Math.round(data.weapons.reserveAmmo))
+      : weaponAmmo[activeW].reserve;
+    weaponAmmo[activeW] = { mag: ammo, reserve: reserveAmmo };
+  } else {
+    ammo = 0;
+    reserveAmmo = 0;
+  }
+
+  // Inventory & visited sectors
+  inventory.clear();
+  if (Array.isArray(data.inventory)) {
+    for (const id of data.inventory) inventory.add(String(id));
+  }
+  visitedSectors.clear();
+  if (Array.isArray(data.visitedSectors) && data.visitedSectors.length > 0) {
+    for (const s of data.visitedSectors) visitedSectors.add(String(s));
+  } else {
+    visitedSectors.add('A');
+  }
+
+  // Pickups
+  const collectedSet = new Set(Array.isArray(data.collectedPickups) ? data.collectedPickups : []);
+  for (const p of pickups) {
+    if (collectedSet.has(p.id)) {
+      p.collected = true;
+      p.mesh.visible = false;
+    }
+  }
+
+  // Doors
+  shipMap.applyDoorStates?.(data.doors);
+
+  // Progression flags & visuals
+  const f = data.flags || {};
+  safeUnlocked = Boolean(f.safeUnlocked);
+  fusesInstalled = Boolean(f.fusesInstalled);
+  generatorActive = Boolean(f.generatorActive);
+  bridgeUnlocked = Boolean(f.bridgeUnlocked);
+  extractionReady = Boolean(f.extractionReady);
+  heliActive = Boolean(f.heliActive);
+  heliProgress = Number.isFinite(f.heliProgress) ? THREE.MathUtils.clamp(f.heliProgress, 0, 1) : 0;
+  delayedSpawnCount = Number.isFinite(f.delayedSpawnCount) ? f.delayedSpawnCount : 0;
+  bossDefeatedNotified = Boolean(f.bossDefeated);
+
+  if (safeUnlocked) shipMap.interactables.safe.ledMat.color.setHex(0x38d964);
+  if (fusesInstalled) shipMap.interactables.fusePanel.ledMat.color.setHex(0xf0b429);
+  if (generatorActive) shipMap.setGeneratorVisuals(true);
+  if (extractionReady) shipMap.setExtractionBeacon(true);
+  if (heliActive) shipMap.updateHelicopter?.(0, true, heliProgress, shipTime);
+  if (extractionReady && !bossDefeatedNotified) {
+    enemyManager.spawnBoss?.(0, 4.2, -52);
+  }
+
+  // Stats
+  if (data.stats && typeof data.stats === 'object') {
+    stats.timeSec = Number.isFinite(data.stats.timeSec) ? Math.max(0, data.stats.timeSec) : 0;
+    stats.shots = Number.isFinite(data.stats.shots) ? Math.max(0, Math.round(data.stats.shots)) : 0;
+    stats.hits = Number.isFinite(data.stats.hits) ? Math.max(0, Math.round(data.stats.hits)) : 0;
+    stats.headshots = Number.isFinite(data.stats.headshots) ? Math.max(0, Math.round(data.stats.headshots)) : 0;
+    stats.kills = Number.isFinite(data.stats.kills) ? Math.max(0, Math.round(data.stats.kills)) : 0;
+    stats.itemsFound = Number.isFinite(data.stats.itemsFound) ? Math.max(0, Math.round(data.stats.itemsFound)) : 0;
+  }
+
+  currentSector = getSectorAt(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
+  visitedSectors.add(currentSector);
+  isIndoors = isIndoorsAt(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
+  rainActive = !isIndoors;
+
+  audio.ensure();
+  started = true;
+  paused = false;
+  introActive = false;
+  gameOver = false;
+  missionComplete = false;
+  ui.showStartMenu(false);
+  ui.showPauseMenu(false);
+  ui.closeModals();
+  renderHUD();
+  requestPointerLockSafe();
+  ui.showFeedback('JOGO CARREGADO', 'pickup', 1400);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Extras 3D Model Viewer (reuses single WebGLRenderer — zero CONTEXT_LOST)
+// ---------------------------------------------------------------------------
+const EXTRAS_CATALOG = [
+  { id: 'player', name: 'PROTAGONISTA', category: 'SOBREVIVENTE • TRIPULAÇÃO', desc: 'Agente naval infiltrado no M/V Meridian-4. Equipado com jaqueta térmica, colete salva-vidas tático, lanterna e arsenal de contenção.' },
+  { id: 'patroller', name: 'PATRULHEIRO', category: 'INFECTADO • COMUM', desc: 'Tripulante contaminado vagando pelos corredores metálicos. Lento em patrulha, mas agressivo ao detectar luz ou disparos.' },
+  { id: 'runner', name: 'CORREDOR', category: 'INFECTADO • ÁGIL', desc: 'Variante esguia e rápida encontrada em cabines e porões. Fecha distância em segundos em zigue-zague.' },
+  { id: 'brute', name: 'BRUTO', category: 'INFECTADO • PESADO', desc: 'Massa corporal reforçada e alta resistência a disparos leves. Exige Shotgun ou esquiva precisa.' },
+  { id: 'stalker', name: 'ESPREITADOR', category: 'EMBOSCADA • RIGGED', desc: 'Predador silencioso com esqueleto articulado. Oculta-se nas sombras dos alojamentos e ataca à curta distância.' },
+  { id: 'boss', name: 'ABERRAÇÃO DA CARGA', category: 'BOSS FINAL • RIGGED', desc: 'Mutação massiva liberada no convés superior durante o sinal de socorro. Domina a proa sob a chuva.' },
+  { id: 'industrial', name: 'GERADOR INDUSTRIAL', category: 'EQUIPAMENTO DO NAVIO', desc: 'Unidade auxiliar de energia instalada na Praça de Máquinas. Essencial para restaurar o acesso à Sala do Capitão.' },
+];
+
+const extrasScene = new THREE.Scene();
+extrasScene.background = new THREE.Color(0x050910);
+extrasScene.fog = new THREE.FogExp2(0x050910, 0.08);
+const extrasCamera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 30);
+
+const extrasHemi = new THREE.HemisphereLight(0x9bc4e8, 0x1a1e26, 0.75);
+extrasScene.add(extrasHemi);
+const extrasKey = new THREE.DirectionalLight(0xffe6c0, 1.9);
+extrasKey.position.set(2.8, 4.5, 3.8);
+extrasScene.add(extrasKey);
+const extrasRim = new THREE.DirectionalLight(0x52c7f5, 1.2);
+extrasRim.position.set(-3.2, 2.6, -2.8);
+extrasScene.add(extrasRim);
+
+const extrasPedestal = new THREE.Mesh(
+  new THREE.CylinderGeometry(1.15, 1.32, 0.18, 32),
+  new THREE.MeshStandardMaterial({ color: 0x1a2430, roughness: 0.55, metalness: 0.65 })
+);
+extrasPedestal.position.y = -0.09;
+extrasScene.add(extrasPedestal);
+const extrasRimRing = new THREE.Mesh(
+  new THREE.TorusGeometry(1.16, 0.022, 8, 48),
+  new THREE.MeshBasicMaterial({ color: 0xf0b429 })
+);
+extrasRimRing.rotation.x = Math.PI / 2;
+extrasRimRing.position.y = 0.005;
+extrasScene.add(extrasRimRing);
+
+const extrasTurntable = new THREE.Group();
+extrasScene.add(extrasTurntable);
+
+let extrasOpen = false;
+let extrasIndex = 0;
+let activeExtrasPreview = null;
+let extrasDragging = false;
+let extrasDragLastX = 0;
+
+function clearExtrasModel() {
+  if (activeExtrasPreview?.root) {
+    activeExtrasPreview.root.traverse((obj) => {
+      if (obj.isMesh && obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m && typeof m.dispose === 'function' && m !== muzzleFlashMesh.material) {
+            m.dispose();
+          }
+        }
+      }
+    });
+    extrasTurntable.remove(activeExtrasPreview.root);
+  }
+  activeExtrasPreview = null;
+}
+
+function clonePlayerPreview() {
+  const clone = playerGroup.clone(true);
+  clone.position.set(0, 0, 0);
+  clone.rotation.set(0, Math.PI, 0);
+  clone.scale.set(1, 1, 1);
+  clone.traverse((obj) => {
+    if (obj.isLight) obj.visible = false;
+    if (obj.isMesh) {
+      if (obj.material) {
+        obj.material = Array.isArray(obj.material) ? obj.material.map((m) => m.clone()) : obj.material.clone();
+      }
+      obj.visible = true;
+    }
+  });
+  return { root: clone, rig: null, hasFbx: false };
+}
+
+function buildIndustrialFallback() {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(
+    new THREE.BoxGeometry(1.2, 1.0, 0.85),
+    new THREE.MeshStandardMaterial({ color: 0x3b4856, roughness: 0.55, metalness: 0.6 })
+  );
+  base.position.y = 0.5;
+  g.add(base);
+  const cyl = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.32, 0.32, 0.9, 14),
+    new THREE.MeshStandardMaterial({ color: 0x627382, roughness: 0.42, metalness: 0.72 })
+  );
+  cyl.rotation.z = Math.PI / 2;
+  cyl.position.y = 1.25;
+  g.add(cyl);
+  return { root: g, rig: null, hasFbx: false };
+}
+
+function loadExtrasModel(idx) {
+  clearExtrasModel();
+  extrasIndex = (idx + EXTRAS_CATALOG.length) % EXTRAS_CATALOG.length;
+  const item = EXTRAS_CATALOG[extrasIndex];
+  let preview = null;
+  if (item.id === 'player') {
+    preview = clonePlayerPreview();
+  } else if (item.id === 'industrial') {
+    const prop = shipMap.cloneIndustrialProp?.('Generator', 1.75);
+    preview = prop ? { root: prop, rig: null, hasFbx: true } : buildIndustrialFallback();
+  } else {
+    preview = enemyManager.clonePreviewModel(item.id);
+  }
+  activeExtrasPreview = preview;
+  const root = preview.root;
+  extrasTurntable.add(root);
+  extrasTurntable.rotation.y = 0.35;
+  extrasTurntable.updateMatrixWorld(true);
+
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  root.position.x -= center.x;
+  root.position.y -= box.min.y;
+  root.position.z -= center.z;
+  const h = Math.max(0.8, size.y);
+  const radius = Math.max(1.0, Math.max(size.x, size.z) * 0.65);
+  extrasPedestal.scale.set(radius / 1.0, 1, radius / 1.0);
+  extrasRimRing.scale.set(radius / 1.0, radius / 1.0, 1);
+
+  const shiftX = -0.58 * Math.max(1.0, h / 1.85);
+  extrasCamera.position.set(shiftX, h * 0.56 + 0.14, Math.max(2.7, h * 1.72));
+  extrasCamera.lookAt(shiftX, h * 0.5, 0);
+
+  ui.updateExtrasInfo?.({
+    name: item.name,
+    category: item.category,
+    desc: item.desc,
+    index: extrasIndex + 1,
+    total: EXTRAS_CATALOG.length,
+  });
+}
+
+function openExtras() {
+  extrasOpen = true;
+  exitPointerLockSafe();
+  loadExtrasModel(extrasIndex);
+}
+
+function closeExtras() {
+  extrasOpen = false;
+  extrasDragging = false;
+  clearExtrasModel();
+}
+
+function stepExtras(dir = 1) {
+  if (!extrasOpen) return;
+  loadExtrasModel(extrasIndex + dir);
+}
+
+if (ui.el.extrasStage) {
+  ui.el.extrasStage.addEventListener('pointerdown', (e) => {
+    if (!extrasOpen) return;
+    extrasDragging = true;
+    extrasDragLastX = e.clientX;
+    ui.el.extrasStage.classList.add('dragging');
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!extrasOpen || !extrasDragging) return;
+    const dx = e.clientX - extrasDragLastX;
+    extrasDragLastX = e.clientX;
+    extrasTurntable.rotation.y += dx * 0.012;
+  });
+  const stopDrag = () => {
+    extrasDragging = false;
+    ui.el.extrasStage?.classList.remove('dragging');
+  };
+  window.addEventListener('pointerup', stopDrag);
+  window.addEventListener('pointercancel', stopDrag);
+}
 
 function startIntro() {
   introActive = true;
@@ -1112,6 +1540,23 @@ window.addEventListener('keydown', (e) => {
   const kb = controlSettings.keybinds;
 
   if (e.code === 'Escape' || e.code === kb.pause) {
+    if (extrasOpen) {
+      e.preventDefault();
+      ui.showExtras(false);
+      ui.showStartMenu(true);
+      closeExtras();
+      return;
+    }
+    if (ui.isCreditsOpen?.()) {
+      e.preventDefault();
+      ui.showCredits(false);
+      return;
+    }
+    if (ui.isSaveLoadOpen?.()) {
+      e.preventDefault();
+      ui.closeSaveLoadModal(true);
+      return;
+    }
     if (ui.isPauseOpen() && !started) {
       ui.showPauseMenu(false);
       return;
@@ -1270,6 +1715,8 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  extrasCamera.aspect = window.innerWidth / window.innerHeight;
+  extrasCamera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
@@ -1719,6 +2166,7 @@ function triggerInteract() {
       audio.playPickup();
       ui.showFeedback(`ARMA OBTIDA: ${def.name}`, 'pickup', 1500);
       setWeapon(p.weaponId, false);
+      autoSaveMilestone();
       return;
     }
     if (p.type === 'ammo') {
@@ -1739,6 +2187,7 @@ function triggerInteract() {
       audio.playPickup();
       const def = ITEM_DEFS[p.itemId];
       ui.showFeedback(`OBTIDO: ${def ? def.name.toUpperCase() : p.label}`, 'pickup', 1500);
+      autoSaveMilestone();
       return;
     }
   }
@@ -1773,6 +2222,7 @@ function triggerInteract() {
       bridgeUnlocked = true;
       audio.playDoor(true);
       ui.showFeedback('PONTE DE COMANDO ABERTA!', 'pickup', 1600);
+      autoSaveMilestone();
     }
     return;
   }
@@ -1804,6 +2254,7 @@ function triggerInteract() {
     audio.playSystemBeep();
     ui.showFeedback('ENERGIA RESTAURADA!', 'pickup', 2000);
     ui.showStorySubtitle('SISTEMA: Contenção do Porão OFFLINE. Protocolo de limpeza pendente.', 5000);
+    autoSaveMilestone();
     return;
   }
 
@@ -1824,6 +2275,7 @@ function triggerInteract() {
     audio.playRadioStatic(0.7);
     ui.showFeedback('SOCORRO ACIONADO! CORRA PARA A PROA!', 'finish', 2800);
     ui.showStorySubtitle('HELICÓPTERO A CAMINHO DA PROA — Derrote a Aberração da Carga!', 5200);
+    autoSaveMilestone();
     return;
   }
 
@@ -1926,6 +2378,16 @@ function animate(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
+  // Extras 3D Model Viewer stage (reuses single renderer)
+  if (extrasOpen) {
+    if (!extrasDragging) {
+      extrasTurntable.rotation.y += dt * 0.48;
+    }
+    enemyManager.animatePreviewRig?.(activeExtrasPreview, now * 0.001);
+    renderer.render(extrasScene, extrasCamera);
+    return;
+  }
+
   // When paused or full map is open, freeze world simulation, enemies, rain, and physics
   if (paused || ui.isMapOpen()) {
     audio.stopTension?.();
@@ -1949,12 +2411,13 @@ function animate(now) {
     return;
   }
 
-  // On start menu, keep live stormy ship camera sweeping softly
+  // On start menu, slow atmospheric orbit across the stormy deck & cryogenic tanks
   if (!started) {
     shipTime += dt;
     shipMap.update(dt, shipTime, false, graphicsSettings.quality, () => {});
-    camera.position.set(Math.sin(shipTime * 0.22) * 8.5, 4.8, 16.5 + Math.cos(shipTime * 0.16) * 2.5);
-    camera.lookAt(0, 1.5, -14);
+    const orbit = shipTime * 0.14;
+    camera.position.set(11.5 + Math.sin(orbit) * 6.5, 8.2 + Math.sin(orbit * 0.7) * 0.8, 12.0 + Math.cos(orbit) * 8.5);
+    camera.lookAt(-2.5, 4.2, -16);
     renderer.render(scene, camera);
     return;
   }
@@ -2162,7 +2625,10 @@ function animate(now) {
   const targetFloorY = shipMap.getFloorHeight(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
   playerGroup.position.y = THREE.MathUtils.lerp(playerGroup.position.y, targetFloorY, Math.min(1, dt * 18));
   currentSector = getSectorAt(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
-  visitedSectors.add(currentSector);
+  if (!visitedSectors.has(currentSector)) {
+    visitedSectors.add(currentSector);
+    autoSaveMilestone();
+  }
   isIndoors = isIndoorsAt(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
   rainActive = !isIndoors;
 
@@ -2552,12 +3018,33 @@ Object.defineProperty(window, '__COLD_CARGO__', {
         glbProps: shipMap.getLoadedAssetsCount?.() || 0,
         enemyFbx: enemyManager.getLoadedEnemyTemplates?.() || [],
       },
+      extrasOpen,
+      creditsOpen: ui.isCreditsOpen?.() || false,
+      brightness: graphicsSettings.brightness,
+      saveSlotsCount: Object.values(loadAllSaves()).filter(Boolean).length,
       enemies: enemyManager.getDebugSnapshot(),
     };
     if (qaMode) {
       snapshot.teleportToSector = qaTeleportToSector;
       snapshot.teleportTo = qaTeleportTo;
       snapshot.setGodMode = qaSetGodMode;
+      snapshot.saveSlot = (id) => saveGameToSlot(id, false);
+      snapshot.loadSlot = (id) => loadGameFromSlot(id);
+      snapshot.deleteSlot = (id) => {
+        deleteSlotData(id);
+        ui.refreshContinueButton?.();
+      };
+      snapshot.openExtras = () => {
+        ui.showStartMenu(false);
+        ui.showExtras(true);
+        openExtras();
+      };
+      snapshot.closeExtras = () => {
+        ui.showExtras(false);
+        ui.showStartMenu(true);
+        closeExtras();
+      };
+      snapshot.nextExtras = () => stepExtras(1);
     }
     return snapshot;
   },

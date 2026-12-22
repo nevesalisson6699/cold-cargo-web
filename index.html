@@ -6,9 +6,9 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>COLD CARGO — v15.1 (Rigged Animated Enemies)</title>
+  <title>COLD CARGO — v16.0 (Menu, Saves &amp; Extras 3D)</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1118'/%3E%3Cpath d='M16 5l2 7 7 1-5 5 1 8-5-4-5 4 1-8-5-5 7-1z' fill='%2338bdf8'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./style.css?v=8" />
+  <link rel="stylesheet" href="./style.css?v=9" />
   <script type="importmap">
     {
       "imports": {
@@ -112,13 +112,19 @@
     </div>
   </div>
 
-  <!-- Start Menu over live storm scene -->
-  <div id="start-menu" class="overlay-screen">
-    <div class="menu-box">
-      <div class="menu-kicker">SURVIVAL HORROR EM ALTO-MAR</div>
-      <h1 class="menu-title">COLD CARGO</h1>
-      <p class="menu-sub">Setores A–E • Energia caída • Extração bloqueada</p>
-      <p id="start-record" class="start-record hidden" aria-live="polite"></p>
+  <!-- Start Menu over live storm scene (asymmetric left rail) -->
+  <div id="start-menu" class="overlay-screen start-menu-screen">
+    <div class="menu-vignette" aria-hidden="true"></div>
+    <div class="menu-grain" aria-hidden="true"></div>
+
+    <aside class="menu-rail">
+      <div class="menu-brand">
+        <div class="menu-kicker">SURVIVAL HORROR • ATLÂNTICO NORTE</div>
+        <h1 class="menu-title">COLD CARGO</h1>
+        <div class="menu-divider" aria-hidden="true"></div>
+        <p class="menu-sub">M/V Meridian-4 • Energia caída • Sinal interrompido</p>
+      </div>
+
       <div class="difficulty-picker" role="group" aria-label="Dificuldade">
         <span class="difficulty-label">DIFICULDADE</span>
         <div class="difficulty-options">
@@ -127,21 +133,63 @@
           <button type="button" class="diff-btn" data-diff="nightmare">Pesadelo</button>
         </div>
       </div>
-      <div class="menu-actions">
-        <button id="btn-start" type="button" class="btn-primary">INICIAR</button>
-        <button id="btn-start-settings" type="button" class="btn-secondary">CONFIGURAÇÕES</button>
+
+      <nav class="menu-nav" aria-label="Menu Principal">
+        <button id="btn-continue" type="button" class="menu-nav-btn" disabled>
+          <span class="nav-label">CONTINUAR</span>
+          <span id="continue-meta" class="nav-meta">Sem progresso salvo</span>
+        </button>
+        <button id="btn-start" type="button" class="menu-nav-btn primary">
+          <span class="nav-label">NOVO JOGO</span>
+          <span class="nav-meta">Iniciar expedição</span>
+        </button>
+        <button id="btn-load-menu" type="button" class="menu-nav-btn">
+          <span class="nav-label">CARREGAR</span>
+          <span class="nav-meta">Autosave e 3 slots</span>
+        </button>
+        <button id="btn-start-settings" type="button" class="menu-nav-btn">
+          <span class="nav-label">OPÇÕES</span>
+          <span class="nav-meta">Áudio, mouse e brilho</span>
+        </button>
+        <button id="btn-extras" type="button" class="menu-nav-btn">
+          <span class="nav-label">EXTRAS</span>
+          <span class="nav-meta">Galeria de modelos 3D</span>
+        </button>
+        <button id="btn-credits" type="button" class="menu-nav-btn">
+          <span class="nav-label">CRÉDITOS</span>
+          <span class="nav-meta">Equipe, inspiração e universo</span>
+        </button>
+      </nav>
+
+      <div id="new-game-confirm" class="new-game-confirm hidden" role="alertdialog" aria-label="Confirmar novo jogo">
+        <p>Existe um progresso salvo. Iniciar novo jogo do zero?</p>
+        <div class="confirm-actions">
+          <button id="btn-confirm-new-game" type="button" class="btn-danger">INICIAR NOVO</button>
+          <button id="btn-cancel-new-game" type="button" class="btn-secondary">CANCELAR</button>
+        </div>
       </div>
-      <div class="build-version">v15.1</div>
+    </aside>
+
+    <div class="menu-corner-meta">
+      <span id="start-record" class="start-record hidden" aria-live="polite"></span>
+      <span class="build-version">v16.0</span>
     </div>
   </div>
 
   <!-- Pause & Settings Menu -->
   <div id="pause-menu" class="overlay-screen hidden">
     <div class="modal-card">
+      <div id="options-nav-tabs" class="options-nav-tabs hidden" role="tablist">
+        <button type="button" class="opt-tab-btn" data-opt-tab="audio">ÁUDIO</button>
+        <button type="button" class="opt-tab-btn" data-opt-tab="controls">CONTROLES</button>
+        <button type="button" class="opt-tab-btn" data-opt-tab="graphics">GRÁFICOS</button>
+      </div>
       <div id="pause-main">
         <h2>PAUSA</h2>
         <div class="menu-actions vertical">
           <button id="btn-resume" type="button" class="btn-primary">RETOMAR</button>
+          <button id="btn-tab-save" type="button" class="btn-secondary">SALVAR JOGO</button>
+          <button id="btn-tab-load-pause" type="button" class="btn-secondary">CARREGAR JOGO</button>
           <button id="btn-tab-controls" type="button" class="btn-secondary">CONTROLES</button>
           <button id="btn-tab-audio" type="button" class="btn-secondary">CONFIG. DE ÁUDIO</button>
           <button id="btn-tab-graphics" type="button" class="btn-secondary">CONFIG. DE GRÁFICOS</button>
@@ -208,6 +256,10 @@
               <option value="medium" selected>Média</option>
               <option value="high">Alta</option>
             </select>
+          </label>
+          <label class="slider-row">
+            <span>Brilho / Exposição <strong id="gfx-brightness-val">1.12x</strong></span>
+            <input id="gfx-brightness" type="range" min="0.7" max="1.6" step="0.05" value="1.12" />
           </label>
           <label class="check-row">
             <input id="gfx-ship-bob" type="checkbox" checked />
@@ -330,6 +382,58 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=8"></script>
+  <!-- Save / Load Modal (Autosave + 3 Slots) -->
+  <div id="save-load-modal" class="overlay-screen hidden">
+    <div class="modal-card wide">
+      <h2 id="save-load-title">CARREGAR JOGO</h2>
+      <div id="save-load-notice" class="controls-notice" aria-live="polite"></div>
+      <div id="save-slots-list" class="save-slots-list"></div>
+      <button id="btn-close-save-load" type="button" class="btn-secondary">VOLTAR</button>
+    </div>
+  </div>
+
+  <!-- Extras 3D Model Viewer Overlay -->
+  <div id="extras-overlay" class="hidden" aria-live="polite">
+    <div id="extras-stage" aria-label="Palco 3D interativo — arraste para girar"></div>
+    <aside class="extras-panel">
+      <div class="extras-kicker">ARQUIVO VISUAL • MODELOS 3D</div>
+      <div id="extras-category" class="extras-category">SOBREVIVENTE</div>
+      <h2 id="extras-name">PROTAGONISTA</h2>
+      <p id="extras-desc" class="extras-desc"></p>
+      <div class="extras-meta-row">
+        <span id="extras-counter">1 / 7</span>
+        <span class="extras-drag-hint">Arraste p/ girar</span>
+      </div>
+      <div class="extras-nav-row">
+        <button id="btn-extras-prev" type="button" class="btn-secondary">◀ ANTERIOR</button>
+        <button id="btn-extras-next" type="button" class="btn-secondary">PRÓXIMO ▶</button>
+      </div>
+      <button id="btn-extras-back" type="button" class="btn-primary">VOLTAR AO MENU</button>
+    </aside>
+  </div>
+
+  <!-- Credits & Universe Overlay -->
+  <div id="credits-overlay" class="overlay-screen hidden">
+    <div class="modal-card wide credits-card">
+      <h2>CRÉDITOS &amp; UNIVERSO</h2>
+      <div class="credits-section">
+        <div class="credits-heading">PROJETO &amp; TECNOLOGIA</div>
+        <p><strong>COLD CARGO</strong> — Desenvolvimento independente por <strong>Alisson Sousa</strong>.</p>
+        <p>Construído com <strong>Three.js</strong> (WebGL / ES Modules), áudio procedural via <strong>Web Audio API</strong> e publicação contínua na <strong>Cloudflare Pages</strong>.</p>
+        <p>Modelos PSX / industriais integrados combinados com texturas procedurais dedicadas para personagens, superfícies metálicas e cenários navais.</p>
+      </div>
+      <div class="credits-section">
+        <div class="credits-heading">INSPIRAÇÃO</div>
+        <p>Uma homenagem aos clássicos do survival horror em terceira pessoa marcados pela atmosfera claustrofóbica, câmera tensa sobre o ombro, chuva incessante, recursos escassos e exploração solitária em ambientes industriais hostis.</p>
+      </div>
+      <div class="credits-section">
+        <div class="credits-heading">O UNIVERSO</div>
+        <p>Em rotas marítimas congeladas longe da costa, corporações de carga criogênica operam além da fiscalização internacional. Transmissões de socorro interrompidas no Atlântico Norte raramente recebem resposta, e incidentes biológicos e industriais são encobertos sob sigilo — enquanto equipes de contenção desaparecem sem deixar qualquer registro oficial.</p>
+      </div>
+      <button id="btn-credits-back" type="button" class="btn-primary">VOLTAR AO MENU</button>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js?v=9"></script>
 </body>
 </html>
