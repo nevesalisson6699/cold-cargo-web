@@ -4,8 +4,8 @@
 // Level 2 (Y=8.4): Captain's Bridge / Passadiço (Panoramic windows, Helm, Console, Distress Radio)
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { WORLD_OBJECT_SPECS } from './puzzles.js?v=19';
-import { createTexturePack } from './textures.js?v=19';
+import { WORLD_OBJECT_SPECS } from './puzzles.js?v=20';
+import { createTexturePack } from './textures.js?v=20';
 
 export const MAP_BOUNDS = { minX: -22, maxX: 22, minZ: -64, maxZ: 34 };
 export const LEVEL_HEIGHTS = [0.0, 4.2, 8.4];
@@ -1483,6 +1483,14 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   function setGraphicsQuality(level) {
     activeRainCount = level === 'low' ? 240 : level === 'high' ? 800 : 560;
     moonLight.castShadow = level !== 'low';
+    const targetShadowSize = level === 'high' ? 2048 : 1024;
+    if (moonLight.shadow.mapSize.width !== targetShadowSize) {
+      moonLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
+      if (moonLight.shadow.map) {
+        moonLight.shadow.map.dispose();
+        moonLight.shadow.map = null;
+      }
+    }
     rainGeo.setDrawRange(0, activeRainCount * 2);
   }
   setGraphicsQuality('medium');

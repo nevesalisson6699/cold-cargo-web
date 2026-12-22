@@ -1,7 +1,7 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + Rigged PSX FBX models
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { createCharacterTexturePack } from './textures.js?v=19';
+import { createCharacterTexturePack } from './textures.js?v=20';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -478,6 +478,14 @@ export function createEnemyManager({
   loadEnemyFbxTemplates();
   const particleGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
   const particleMat = new THREE.MeshBasicMaterial({ color: 0xd91e18 });
+  const BLOOD_POOL_SIZE = 32;
+  let bloodCursor = 0;
+  for (let i = 0; i < BLOOD_POOL_SIZE; i++) {
+    const p = new THREE.Mesh(particleGeo, particleMat);
+    p.visible = false;
+    scene.add(p);
+    crushParticles.push({ mesh: p, vx: 0, vy: 0, vz: 0, life: 0 });
+  }
 
   const tmpToPlayer = new THREE.Vector3();
   const tmpForward = new THREE.Vector3();
@@ -485,18 +493,17 @@ export function createEnemyManager({
 
   function spawnBloodBurst(worldPos, count = 10) {
     for (let i = 0; i < count; i++) {
-      const p = new THREE.Mesh(particleGeo, particleMat);
-      p.position.copy(worldPos);
+      const slot = crushParticles[bloodCursor];
+      bloodCursor = (bloodCursor + 1) % BLOOD_POOL_SIZE;
       const angle = Math.random() * Math.PI * 2;
       const speed = 1.4 + Math.random() * 2.8;
-      scene.add(p);
-      crushParticles.push({
-        mesh: p,
-        vx: Math.cos(angle) * speed,
-        vy: 1.8 + Math.random() * 2.6,
-        vz: Math.sin(angle) * speed,
-        life: 0.45 + Math.random() * 0.25,
-      });
+      slot.mesh.position.copy(worldPos);
+      slot.mesh.scale.setScalar(1);
+      slot.mesh.visible = true;
+      slot.vx = Math.cos(angle) * speed;
+      slot.vy = 1.8 + Math.random() * 2.6;
+      slot.vz = Math.sin(angle) * speed;
+      slot.life = 0.45 + Math.random() * 0.25;
     }
   }
 
@@ -1277,19 +1284,21 @@ export function createEnemyManager({
   function update(dt, playerPos, camera, timeSec, gameOver) {
     const animDt = Math.min(0.05, Math.max(0, dt));
 
-    // Particles
-    for (let i = crushParticles.length - 1; i >= 0; i--) {
+    // Pooled blood particles (zero scene graph churn or allocations)
+    for (let i = 0; i < crushParticles.length; i++) {
       const p = crushParticles[i];
+      if (p.life <= 0) continue;
       p.life -= dt;
+      if (p.life <= 0) {
+        p.life = 0;
+        p.mesh.visible = false;
+        continue;
+      }
       p.vy -= 9.8 * dt;
       p.mesh.position.x += p.vx * dt;
       p.mesh.position.y = Math.max(0.05, p.mesh.position.y + p.vy * dt);
       p.mesh.position.z += p.vz * dt;
       p.mesh.scale.setScalar(Math.max(0.01, p.life / 0.6));
-      if (p.life <= 0) {
-        scene.remove(p.mesh);
-        crushParticles.splice(i, 1);
-      }
     }
 
     let bestInteract = null;
@@ -1902,10 +1911,10 @@ export function createEnemyManager({
       }
     }
     enemies.length = 0;
-    for (const p of crushParticles) {
-      scene.remove(p.mesh);
+    for (let i = 0; i < crushParticles.length; i++) {
+      crushParticles[i].life = 0;
+      crushParticles[i].mesh.visible = false;
     }
-    crushParticles.length = 0;
     nextId = 1;
     activeBoss = null;
     spawnInitialEnemies();

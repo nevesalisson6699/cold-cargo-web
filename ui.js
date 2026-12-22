@@ -1,7 +1,7 @@
 // UI & Modal Manager: Start Menu, Pause, Remappable Controls, Audio/Graphics Settings,
 // Inventory, Safe Keypad, Fuse Panel, HUD, Game Over, Mission Complete & Local Records
 
-import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=19';
+import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=20';
 
 const GFX_STORAGE_KEY = 'cold_cargo_gfx_v1';
 const CONTROLS_STORAGE_KEY = 'cold_cargo_controls_v1';
@@ -213,17 +213,18 @@ export function cloneDefaultControls() {
 export function loadGraphicsSettings() {
   try {
     const raw = localStorage.getItem(GFX_STORAGE_KEY);
-    if (!raw) return { quality: 'medium', shipBob: true, brightness: 1.12 };
+    if (!raw) return { quality: 'medium', shipBob: true, brightness: 1.12, hudHidden: false };
     const parsed = JSON.parse(raw);
     const quality = ['low', 'medium', 'high'].includes(parsed.quality) ? parsed.quality : 'medium';
     const shipBob = typeof parsed.shipBob === 'boolean' ? parsed.shipBob : true;
+    const hudHidden = Boolean(parsed.hudHidden);
     const brightness =
       typeof parsed.brightness === 'number' && Number.isFinite(parsed.brightness)
         ? Math.min(1.6, Math.max(0.7, Math.round(parsed.brightness * 20) / 20))
         : 1.12;
-    return { quality, shipBob, brightness };
+    return { quality, shipBob, brightness, hudHidden };
   } catch {
-    return { quality: 'medium', shipBob: true, brightness: 1.12 };
+    return { quality: 'medium', shipBob: true, brightness: 1.12, hudHidden: false };
   }
 }
 
@@ -237,6 +238,7 @@ export function saveGraphicsSettings(settings) {
       quality: settings.quality,
       shipBob: Boolean(settings.shipBob),
       brightness,
+      hudHidden: Boolean(settings.hudHidden),
     }));
   } catch {
     // Ignore storage errors
@@ -656,6 +658,20 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   // Graphics controls
   const elGfxQuality = document.getElementById('gfx-quality');
   const elGfxShipBob = document.getElementById('gfx-ship-bob');
+  const elBtnToggleHudPause = document.getElementById('btn-toggle-hud-pause');
+  const elBtnToggleHudGfx = document.getElementById('btn-toggle-hud-gfx');
+  let currentHudHidden = false;
+  let lastDamageVignette = -1;
+  let lastColdVignette = -1;
+  let lastPromptText = null;
+  let lastPromptCls = null;
+  const hudCache = {};
+
+  function syncHudToggleLabels() {
+    const label = currentHudHidden ? 'HUD: OCULTA' : 'HUD: VISÍVEL';
+    if (elBtnToggleHudPause) elBtnToggleHudPause.textContent = label;
+    if (elBtnToggleHudGfx) elBtnToggleHudGfx.textContent = label;
+  }
   const elGfxBrightness = document.getElementById('gfx-brightness');
   const elGfxBrightnessVal = document.getElementById('gfx-brightness-val');
 
@@ -1080,6 +1096,8 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     if (gfxSettings) {
       elGfxQuality.value = gfxSettings.quality;
       elGfxShipBob.checked = Boolean(gfxSettings.shipBob);
+      currentHudHidden = Boolean(gfxSettings.hudHidden);
+      syncHudToggleLabels();
       if (elGfxBrightness) {
         const b = Number.isFinite(gfxSettings.brightness) ? gfxSettings.brightness : 1.12;
         elGfxBrightness.value = String(b);
@@ -1317,11 +1335,19 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   // HUD Feedback
   // -------------------------------------------------------------------------
   function setDamageVignette(opacity) {
-    if (elDamageVignette) elDamageVignette.style.opacity = String(opacity);
+    const q = Math.round(opacity * 100) / 100;
+    if (elDamageVignette && q !== lastDamageVignette) {
+      lastDamageVignette = q;
+      elDamageVignette.style.opacity = String(q);
+    }
   }
 
   function setColdVignette(opacity) {
-    if (elColdVignette) elColdVignette.style.opacity = String(opacity);
+    const q = Math.round(opacity * 100) / 100;
+    if (elColdVignette && q !== lastColdVignette) {
+      lastColdVignette = q;
+      elColdVignette.style.opacity = String(q);
+    }
   }
 
   function showHitmarker(zone) {
@@ -1340,13 +1366,13 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   }
 
   function setInteractPrompt(interact) {
-    if (!interact) {
-      elInteractPrompt.className = 'hidden';
-      elInteractPrompt.textContent = '';
-      return;
-    }
-    elInteractPrompt.textContent = interact.text;
-    elInteractPrompt.className = interact.cls || 'info';
+    const text = interact ? interact.text : '';
+    const cls = interact ? (interact.cls || 'info') : 'hidden';
+    if (text === lastPromptText && cls === lastPromptCls) return;
+    lastPromptText = text;
+    lastPromptCls = cls;
+    elInteractPrompt.className = cls;
+    elInteractPrompt.textContent = text;
   }
 
   function updateHUD({
@@ -1371,65 +1397,127 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     infiniteAmmo = false,
     pointerLocked,
   }) {
-    elHud.classList.remove('hidden');
-    if (elSectorName) elSectorName.textContent = sectorLabel;
-    if (elObjectiveText) elObjectiveText.textContent = objectiveText;
-    if (elFullMapObjective && isMapOpen()) elFullMapObjective.textContent = objectiveText;
-
-    elStateBadge.textContent = state;
-    elStateBadge.className =
-      state === 'RECARREGANDO'
-        ? 'reloading'
-        : state === 'MIRANDO'
-        ? 'aiming'
-        : '';
-
-    const flashKey = formatKeyCode(controls.keybinds.flashlight);
-    elFlashlightBadge.textContent = `[${flashKey}] ${flashlightOn ? 'ON' : 'OFF'}`;
-    elFlashlightBadge.className = flashlightOn ? 'on' : 'off';
-
-    const hp = Math.max(0, Math.round(playerHP));
-    elHPValue.textContent = String(hp);
-    elHPFill.style.width = `${hp}%`;
-    elHPFill.classList.toggle('warn', hp <= 60 && hp > 30);
-    elHPFill.classList.toggle('danger', hp <= 30);
-
-    const ar = Math.max(0, Math.min(100, Math.round(armor)));
-    if (elArmorValue) elArmorValue.textContent = String(ar);
-    if (elArmorFill) elArmorFill.style.width = `${ar}%`;
-
-    const st = Math.max(0, Math.min(100, Math.round(stamina)));
-    if (elStaminaValue) elStaminaValue.textContent = String(st);
-    if (elStaminaFill) {
-      elStaminaFill.style.width = `${st}%`;
-      elStaminaFill.classList.toggle('exhausted', Boolean(staminaExhausted));
+    if (!hudCache.hudShown) {
+      elHud.classList.remove('hidden');
+      hudCache.hudShown = true;
+    }
+    if (elSectorName && hudCache.sectorLabel !== sectorLabel) {
+      hudCache.sectorLabel = sectorLabel;
+      elSectorName.textContent = sectorLabel;
+    }
+    if (elObjectiveText && hudCache.objectiveText !== objectiveText) {
+      hudCache.objectiveText = objectiveText;
+      elObjectiveText.textContent = objectiveText;
+    }
+    if (elFullMapObjective && isMapOpen() && hudCache.mapObjectiveText !== objectiveText) {
+      hudCache.mapObjectiveText = objectiveText;
+      elFullMapObjective.textContent = objectiveText;
     }
 
-    elAmmoCurrent.textContent = infiniteAmmo ? '∞' : String(ammo);
-    elAmmoCurrent.classList.toggle('empty', !infiniteAmmo && ammo === 0);
-    elAmmoReserve.textContent = infiniteAmmo ? '' : String(reserveAmmo);
-    if (elAmmoSep) elAmmoSep.style.display = infiniteAmmo ? 'none' : '';
-    if (elWeaponName) elWeaponName.textContent = `[${weaponSlot}] ${weaponLabel}`;
+    if (hudCache.state !== state) {
+      hudCache.state = state;
+      elStateBadge.textContent = state;
+      elStateBadge.className =
+        state === 'RECARREGANDO'
+          ? 'reloading'
+          : state === 'MIRANDO'
+          ? 'aiming'
+          : '';
+    }
+
+    const flashKey = formatKeyCode(controls.keybinds.flashlight);
+    const flashText = `[${flashKey}] ${flashlightOn ? 'ON' : 'OFF'}`;
+    if (hudCache.flashText !== flashText) {
+      hudCache.flashText = flashText;
+      elFlashlightBadge.textContent = flashText;
+      elFlashlightBadge.className = flashlightOn ? 'on' : 'off';
+    }
+
+    const hp = Math.max(0, Math.round(playerHP));
+    if (hudCache.hp !== hp) {
+      hudCache.hp = hp;
+      elHPValue.textContent = String(hp);
+      elHPFill.style.width = `${hp}%`;
+      elHPFill.classList.toggle('warn', hp <= 60 && hp > 30);
+      elHPFill.classList.toggle('danger', hp <= 30);
+    }
+
+    const ar = Math.max(0, Math.min(100, Math.round(armor)));
+    if (hudCache.ar !== ar) {
+      hudCache.ar = ar;
+      if (elArmorValue) elArmorValue.textContent = String(ar);
+      if (elArmorFill) elArmorFill.style.width = `${ar}%`;
+    }
+
+    const st = Math.max(0, Math.min(100, Math.round(stamina)));
+    const stEx = Boolean(staminaExhausted);
+    if (hudCache.st !== st || hudCache.stEx !== stEx) {
+      hudCache.st = st;
+      hudCache.stEx = stEx;
+      if (elStaminaValue) elStaminaValue.textContent = String(st);
+      if (elStaminaFill) {
+        elStaminaFill.style.width = `${st}%`;
+        elStaminaFill.classList.toggle('exhausted', stEx);
+      }
+    }
+
+    const ammoText = infiniteAmmo ? '∞' : String(ammo);
+    const ammoEmpty = !infiniteAmmo && ammo === 0;
+    if (hudCache.ammoText !== ammoText || hudCache.ammoEmpty !== ammoEmpty) {
+      hudCache.ammoText = ammoText;
+      hudCache.ammoEmpty = ammoEmpty;
+      elAmmoCurrent.textContent = ammoText;
+      elAmmoCurrent.classList.toggle('empty', ammoEmpty);
+    }
+    const resText = infiniteAmmo ? '' : String(reserveAmmo);
+    if (hudCache.resText !== resText) {
+      hudCache.resText = resText;
+      elAmmoReserve.textContent = resText;
+    }
+    const sepHidden = Boolean(infiniteAmmo);
+    if (hudCache.sepHidden !== sepHidden) {
+      hudCache.sepHidden = sepHidden;
+      if (elAmmoSep) elAmmoSep.style.display = sepHidden ? 'none' : '';
+    }
+    const weaponText = `[${weaponSlot}] ${weaponLabel}`;
+    if (hudCache.weaponText !== weaponText) {
+      hudCache.weaponText = weaponText;
+      if (elWeaponName) elWeaponName.textContent = weaponText;
+    }
     if (elWeaponSlots) {
-      const html = [1, 2, 3, 4, 5, 6]
-        .map((n) => {
-          const id = ['knife', 'pistol', 'shotgun', 'smg', 'bat', 'rifle'][n - 1];
-          const cls = [ownedWeapons.includes(id) ? 'own' : '', id === weapon ? 'active' : ''].filter(Boolean).join(' ');
-          return `<i class="${cls}">${n}</i>`;
-        })
-        .join('');
-      if (elWeaponSlots.dataset.html !== html) {
+      const slotsKey = `${weapon}:${ownedWeapons.join(',')}`;
+      if (hudCache.slotsKey !== slotsKey) {
+        hudCache.slotsKey = slotsKey;
+        const html = [1, 2, 3, 4, 5, 6]
+          .map((n) => {
+            const id = ['knife', 'pistol', 'shotgun', 'smg', 'bat', 'rifle'][n - 1];
+            const cls = [ownedWeapons.includes(id) ? 'own' : '', id === weapon ? 'active' : ''].filter(Boolean).join(' ');
+            return `<i class="${cls}">${n}</i>`;
+          })
+          .join('');
         elWeaponSlots.innerHTML = html;
-        elWeaponSlots.dataset.html = html;
       }
     }
 
     const blocked = gameOver || missionComplete || isModalOpen() || isPauseOpen();
-    elCrosshair.classList.toggle('active', !blocked && isAiming && state !== 'RECARREGANDO');
-    elReloadBar.classList.toggle('active', !blocked && state === 'RECARREGANDO');
-    elReloadFill.style.width = `${Math.round(reloadProgress * 100)}%`;
+    const chActive = !blocked && isAiming && state !== 'RECARREGANDO';
+    if (hudCache.chActive !== chActive) {
+      hudCache.chActive = chActive;
+      elCrosshair.classList.toggle('active', chActive);
+    }
+    const relActive = !blocked && state === 'RECARREGANDO';
+    if (hudCache.relActive !== relActive) {
+      hudCache.relActive = relActive;
+      elReloadBar.classList.toggle('active', relActive);
+    }
+    const relPct = Math.round(reloadProgress * 100);
+    if (hudCache.relPct !== relPct) {
+      hudCache.relPct = relPct;
+      elReloadFill.style.width = `${relPct}%`;
+    }
 
-    if (elLockHint) {
+    if (elLockHint && hudCache.pointerLocked !== pointerLocked) {
+      hudCache.pointerLocked = pointerLocked;
       elLockHint.classList.toggle('locked', pointerLocked);
       elLockHint.textContent = pointerLocked ? 'Câmera travada' : 'Clique no canvas p/ travar câmera';
     }
@@ -1536,11 +1624,19 @@ const elWeaponSlots = document.getElementById('weapon-slots');
       quality: elGfxQuality.value,
       shipBob: elGfxShipBob.checked,
       brightness,
+      hudHidden: currentHudHidden,
     });
   };
   elGfxQuality.addEventListener('change', emitGfx);
   elGfxShipBob.addEventListener('change', emitGfx);
   elGfxBrightness?.addEventListener('input', emitGfx);
+  const toggleHudOption = () => {
+    currentHudHidden = !currentHudHidden;
+    syncHudToggleLabels();
+    emitGfx();
+  };
+  elBtnToggleHudPause?.addEventListener('click', toggleHudOption);
+  elBtnToggleHudGfx?.addEventListener('click', toggleHudOption);
 
   // Mouse controls
   elMouseSensitivity?.addEventListener('input', () => {

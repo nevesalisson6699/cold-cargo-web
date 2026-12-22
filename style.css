@@ -63,6 +63,26 @@ body {
   transition: opacity 0.25s ease;
 }
 
+#fps-counter {
+  position: fixed;
+  top: 6px;
+  left: 8px;
+  z-index: 25;
+  pointer-events: none;
+  font-family: Consolas, monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.5px;
+  color: rgba(210, 232, 248, 0.72);
+  background: rgba(5, 10, 18, 0.34);
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+
+body.hud-hidden #hud,
+body.hud-hidden #boss-hud {
+  display: none !important;
+}
+
 #hud {
   position: fixed;
   inset: 0;

@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=19';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=19';
-import { createCharacterTexturePack } from './textures.js?v=19';
+import { AudioEngine } from './audio.js?v=20';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=20';
+import { createCharacterTexturePack } from './textures.js?v=20';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=19';
-import { createEnemyManager } from './enemies.js?v=19';
-import { createGamepadManager } from './gamepad.js?v=19';
+} from './puzzles.js?v=20';
+import { createEnemyManager } from './enemies.js?v=20';
+import { createGamepadManager } from './gamepad.js?v=20';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=19';
+} from './ui.js?v=20';
 
-const APP_VERSION = '17.0';
-const APP_BUILD = 19;
-console.log('[COLD CARGO] v17.0 — Movimentacao Fluida e Ragdoll');
+const APP_VERSION = '17.1';
+const APP_BUILD = 20;
+console.log('[COLD CARGO] v17.1 — Otimizacao de Performance, FPS e Toggle de HUD');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -144,32 +144,39 @@ const camera = new THREE.PerspectiveCamera(
 );
 scene.add(camera);
 
-// Flashlight tuned for crisp bump/texture readability without blowing out nearby surfaces
-const flashlight = new THREE.SpotLight(0xfff0d4, 22, 42, Math.PI / 5.0, 0.62, 1.65);
+// Flashlight kept always mounted & visible to prevent WebGL shader recompilation on toggle
+const FLASHLIGHT_INTENSITY = 22;
+const flashlight = new THREE.SpotLight(0xfff0d4, FLASHLIGHT_INTENSITY, 42, Math.PI / 5.0, 0.62, 1.65);
 flashlight.position.set(0.28, -0.06, -0.58);
 flashlight.target.position.set(0.08, -0.08, -14);
+flashlight.castShadow = false;
+flashlight.visible = true;
 scene.add(flashlight);
 scene.add(flashlight.target);
+
+function setFlashlightEnabled(on) {
+  flashlightOn = Boolean(on);
+  flashlight.intensity = flashlightOn ? FLASHLIGHT_INTENSITY : 0;
+}
 
 function applyGraphicsSettings() {
   const q = graphicsSettings.quality;
   if (q === 'low') {
     renderer.setPixelRatio(1);
     renderer.shadowMap.enabled = false;
-    flashlight.castShadow = false;
     fog.density = 0.02;
   } else if (q === 'high') {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
-    flashlight.castShadow = true;
     fog.density = 0.024;
   } else {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = true;
-    flashlight.castShadow = false;
     fog.density = 0.023;
   }
+  flashlight.castShadow = false;
   renderer.toneMappingExposure = Number.isFinite(graphicsSettings.brightness) ? graphicsSettings.brightness : 1.12;
+  document.body.classList.toggle('hud-hidden', Boolean(graphicsSettings.hudHidden));
   shipMap?.setGraphicsQuality(q);
 }
 
@@ -1000,7 +1007,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=19`,
+        `${path}?v=20`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -1014,7 +1021,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=19')
+    fetch('./assets/models/manifest.json?v=20')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1029,37 +1036,88 @@ function loadWeaponModels() {
 }
 loadWeaponModels();
 
+// Pre-allocated pooled tracers & sparks (zero geometry/material creation or disposal during combat)
+const TRACER_POOL_SIZE = 12;
+const SPARK_POOL_SIZE = 24;
 const tracers = [];
 const sparks = [];
+let tracerCursor = 0;
+let sparkCursor = 0;
+const tracerSharedMat = new THREE.LineBasicMaterial({ color: 0xffe082, transparent: true, opacity: 0.95 });
 const sparkGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
 const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
 
-function spawnTracer(start, end) {
-  const geo = new THREE.BufferGeometry().setFromPoints([start, end]);
-  const line = new THREE.Line(
-    geo,
-    new THREE.LineBasicMaterial({ color: 0xffe082, transparent: true, opacity: 0.95 })
-  );
+for (let i = 0; i < TRACER_POOL_SIZE; i++) {
+  const positions = new Float32Array(6);
+  const geo = new THREE.BufferGeometry();
+  const attr = new THREE.BufferAttribute(positions, 3);
+  attr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', attr);
+  const line = new THREE.Line(geo, tracerSharedMat);
+  line.visible = false;
+  line.frustumCulled = false;
   scene.add(line);
-  tracers.push({ line, geo, life: 0.07 });
+  tracers.push({ line, positions, attr, life: 0 });
+}
+for (let i = 0; i < SPARK_POOL_SIZE; i++) {
+  const mesh = new THREE.Mesh(sparkGeo, sparkMat);
+  mesh.visible = false;
+  scene.add(mesh);
+  sparks.push({ mesh, life: 0 });
+}
+
+function spawnTracer(start, end) {
+  const t = tracers[tracerCursor];
+  tracerCursor = (tracerCursor + 1) % TRACER_POOL_SIZE;
+  t.positions[0] = start.x;
+  t.positions[1] = start.y;
+  t.positions[2] = start.z;
+  t.positions[3] = end.x;
+  t.positions[4] = end.y;
+  t.positions[5] = end.z;
+  t.attr.needsUpdate = true;
+  t.line.visible = true;
+  t.life = 0.07;
 }
 
 function spawnSpark(pos) {
-  const m = new THREE.Mesh(sparkGeo, sparkMat);
-  m.position.copy(pos);
-  scene.add(m);
-  sparks.push({ mesh: m, life: 0.14 });
+  const s = sparks[sparkCursor];
+  sparkCursor = (sparkCursor + 1) % SPARK_POOL_SIZE;
+  s.mesh.position.copy(pos);
+  s.mesh.visible = true;
+  s.life = 0.14;
 }
 
 // ---------------------------------------------------------------------------
-// World Pickups (Items, Notes, Medkits, Ammo)
+// World Pickups (Items, Notes, Medkits, Ammo) — reused across resets, zero PointLights
 // ---------------------------------------------------------------------------
 const pickups = [];
-function buildPickups() {
-  for (const p of pickups) {
-    scene.remove(p.mesh);
+const pickupRingGeo = new THREE.RingGeometry(0.22, 0.33, 16);
+const pickupRingMatCache = new Map();
+function getPickupRingMat(hex) {
+  let m = pickupRingMatCache.get(hex);
+  if (!m) {
+    m = new THREE.MeshBasicMaterial({
+      color: hex,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    pickupRingMatCache.set(hex, m);
   }
-  pickups.length = 0;
+  return m;
+}
+function buildPickups() {
+  if (pickups.length > 0) {
+    for (let i = 0; i < pickups.length; i++) {
+      const p = pickups[i];
+      p.collected = false;
+      p.mesh.visible = true;
+      p.mesh.rotation.y = 0;
+    }
+    return;
+  }
 
   for (const spec of createWorldItemSpecs()) {
     const group = new THREE.Group();
@@ -1198,11 +1256,12 @@ function buildPickups() {
       group.add(m);
     }
 
-    // Subtle non-neon accent light only on key items, weapons & armor (saves FPS & looks grounded)
+    // Emissive floor ring accent (zero PointLights so collecting never triggers shader recompile)
     if (spec.type === 'item' || spec.type === 'weapon' || spec.type === 'armor') {
-      const glow = new THREE.PointLight(spec.color, 0.75, 2.4, 2);
-      glow.position.y = 0.72;
-      group.add(glow);
+      const ring = new THREE.Mesh(pickupRingGeo, getPickupRingMat(spec.color));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.025;
+      group.add(ring);
     }
 
     scene.add(group);
@@ -1492,6 +1551,9 @@ const ui = createUI({
   onGraphicsChange: (nextGfx) => {
     graphicsSettings.quality = nextGfx.quality;
     graphicsSettings.shipBob = nextGfx.shipBob;
+    if (typeof nextGfx.hudHidden === 'boolean') {
+      graphicsSettings.hudHidden = nextGfx.hudHidden;
+    }
     if (Number.isFinite(nextGfx.brightness)) {
       graphicsSettings.brightness = Math.min(1.6, Math.max(0.7, nextGfx.brightness));
     }
@@ -1557,7 +1619,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v17.0',
+    version: 'v17.1',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -1622,8 +1684,14 @@ function saveGameToSlot(slotId, isAuto = false) {
   return true;
 }
 
+let pendingAutoSaveTimer = null;
+
 function autoSaveMilestone() {
-  saveGameToSlot('autosave', true);
+  if (pendingAutoSaveTimer) clearTimeout(pendingAutoSaveTimer);
+  pendingAutoSaveTimer = setTimeout(() => {
+    pendingAutoSaveTimer = null;
+    saveGameToSlot('autosave', true);
+  }, 40);
 }
 
 function loadGameFromSlot(slotId) {
@@ -2088,22 +2156,24 @@ function resetGame() {
   muzzleFlashMesh.visible = false;
   muzzleFlashMesh.scale.setScalar(1);
   muzzleFlashLight.intensity = 0;
-  for (let i = tracers.length - 1; i >= 0; i--) {
-    scene.remove(tracers[i].line);
-    tracers[i].geo.dispose();
+  for (let i = 0; i < tracers.length; i++) {
+    tracers[i].life = 0;
+    tracers[i].line.visible = false;
   }
-  tracers.length = 0;
-  for (let i = sparks.length - 1; i >= 0; i--) {
-    scene.remove(sparks[i].mesh);
+  for (let i = 0; i < sparks.length; i++) {
+    sparks[i].life = 0;
+    sparks[i].mesh.visible = false;
   }
-  sparks.length = 0;
+  if (pendingAutoSaveTimer) {
+    clearTimeout(pendingAutoSaveTimer);
+    pendingAutoSaveTimer = null;
+  }
   introActive = false;
   introStep = 0;
   introElapsed = 0;
   gameOver = false;
   missionComplete = false;
-  flashlightOn = true;
-  flashlight.visible = true;
+  setFlashlightEnabled(true);
   bodyHits = 0;
   headHits = 0;
   lastHitType = null;
@@ -2132,6 +2202,11 @@ function resetGame() {
   shipMap.resetDoorsAndVisuals();
   shipMap.interactables.safe.ledMat.color.setHex(0xff9f1c);
   buildPickups();
+try {
+  renderer.compile(scene, camera);
+} catch {
+  // Ignore shader pre-warm failures on restricted contexts
+}
   enemyManager.setDifficulty(difficultyPreset);
   enemyManager.reset();
   ui.closeModals();
@@ -2164,6 +2239,11 @@ function resetGame() {
 }
 
 buildPickups();
+try {
+  renderer.compile(scene, camera);
+} catch {
+  // Ignore shader pre-warm failures on restricted contexts
+}
 
 // ---------------------------------------------------------------------------
 // Input Handling
@@ -2316,8 +2396,7 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (e.code === kb.flashlight && started && !paused && !gameOver && !missionComplete && !ui.isModalOpen()) {
-    flashlightOn = !flashlightOn;
-    flashlight.visible = flashlightOn;
+    setFlashlightEnabled(!flashlightOn);
     audio.playFlashlightClick(flashlightOn);
     return;
   }
@@ -2433,18 +2512,21 @@ const tmpFlashDir = new THREE.Vector3();
 const tmpFlashOrigin = new THREE.Vector3();
 const tmpSideOffset = new THREE.Vector3();
 const tmpMoveDir = new THREE.Vector3();
+const tmpCamOffset = new THREE.Vector3();
+const tmpAimOut = { point: new THREE.Vector3(), hit: null };
 
 function getAimTargetPoint(maxDist = 60) {
   raycaster.setFromCamera(centerNDC, camera);
   raycaster.far = maxDist;
   const hits = raycaster.intersectObjects(shootables, false);
   if (hits.length > 0) {
-    return { point: hits[0].point.clone(), hit: hits[0] };
+    tmpAimOut.point.copy(hits[0].point);
+    tmpAimOut.hit = hits[0];
+    return tmpAimOut;
   }
-  return {
-    point: raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, maxDist),
-    hit: null,
-  };
+  tmpAimOut.point.copy(raycaster.ray.origin).addScaledVector(raycaster.ray.direction, maxDist);
+  tmpAimOut.hit = null;
+  return tmpAimOut;
 }
 
 // ---------------------------------------------------------------------------
@@ -3116,11 +3198,33 @@ ui.updateGamepadStatus?.(gamepad.getInfo());
 // Main Loop
 // ---------------------------------------------------------------------------
 let lastTime = performance.now();
+const elFpsCounter = document.getElementById('fps-counter');
+let fpsFrames = 0;
+let fpsLastSample = performance.now();
+let fpsSmoothed = 0;
+let lastFpsText = '';
+let radarTimer = 0;
 
 function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
+
+  fpsFrames += 1;
+  const fpsElapsed = now - fpsLastSample;
+  if (fpsElapsed >= 500) {
+    const instFps = (fpsFrames * 1000) / fpsElapsed;
+    fpsSmoothed = fpsSmoothed > 0 ? fpsSmoothed * 0.4 + instFps * 0.6 : instFps;
+    fpsFrames = 0;
+    fpsLastSample = now;
+    if (elFpsCounter) {
+      const text = `FPS ${Math.round(fpsSmoothed)}`;
+      if (text !== lastFpsText) {
+        lastFpsText = text;
+        elFpsCounter.textContent = text;
+      }
+    }
+  }
 
   const gp = gamepad.poll(dt);
 
@@ -3300,8 +3404,7 @@ function animate(now) {
     if (gp.reload) startReload();
     if (gp.nextWeapon) cycleWeapon(1);
     if (gp.flashlight) {
-      flashlightOn = !flashlightOn;
-      flashlight.visible = flashlightOn;
+      setFlashlightEnabled(!flashlightOn);
       audio.playFlashlightClick(flashlightOn);
     }
     if (gp.dpadUp) setWeapon('knife');
@@ -3604,20 +3707,23 @@ function animate(now) {
     }
   }
 
-  // Tracers & sparks
-  for (let i = tracers.length - 1; i >= 0; i--) {
-    tracers[i].life -= dt;
-    if (tracers[i].life <= 0) {
-      scene.remove(tracers[i].line);
-      tracers[i].geo.dispose();
-      tracers.splice(i, 1);
+  // Pooled tracers & sparks (zero scene add/remove or dispose per shot)
+  for (let i = 0; i < tracers.length; i++) {
+    const t = tracers[i];
+    if (t.life <= 0) continue;
+    t.life -= dt;
+    if (t.life <= 0) {
+      t.life = 0;
+      t.line.visible = false;
     }
   }
-  for (let i = sparks.length - 1; i >= 0; i--) {
-    sparks[i].life -= dt;
-    if (sparks[i].life <= 0) {
-      scene.remove(sparks[i].mesh);
-      sparks.splice(i, 1);
+  for (let i = 0; i < sparks.length; i++) {
+    const s = sparks[i];
+    if (s.life <= 0) continue;
+    s.life -= dt;
+    if (s.life <= 0) {
+      s.life = 0;
+      s.mesh.visible = false;
     }
   }
 
@@ -3689,9 +3795,10 @@ function animate(now) {
 
   tmpCamPivot.set(playerGroup.position.x, playerGroup.position.y + pivotH, playerGroup.position.z);
   tmpCamRight.set(cosY, 0, -sinY);
+  tmpCamOffset.set(sinY * distBack * Math.cos(totalPitch), Math.sin(totalPitch) * distBack + 0.12, cosY * distBack * Math.cos(totalPitch));
   tmpCamDesired.copy(tmpCamPivot)
     .addScaledVector(tmpCamRight, shoulderRight)
-    .add(new THREE.Vector3(sinY * distBack * Math.cos(totalPitch), Math.sin(totalPitch) * distBack + 0.12, cosY * distBack * Math.cos(totalPitch)));
+    .add(tmpCamOffset);
   tmpCamDesired.y = Math.max(playerGroup.position.y + 0.4, tmpCamDesired.y);
 
   tmpCamRayDir.subVectors(tmpCamDesired, tmpCamPivot);
@@ -3729,9 +3836,10 @@ function animate(now) {
     camera.position.y += (Math.random() - 0.5) * amp;
   }
 
+  tmpCamOffset.set(-sinY * 22, -Math.sin(totalPitch) * 22, -cosY * 22);
   tmpCamLook.copy(tmpCamPivot)
     .addScaledVector(tmpCamRight, shoulderRight)
-    .add(new THREE.Vector3(-sinY * 22, -Math.sin(totalPitch) * 22, -cosY * 22));
+    .add(tmpCamOffset);
   camera.lookAt(tmpCamLook);
   camera.rotateZ(rollRad);
   camera.updateMatrixWorld();
@@ -3927,11 +4035,15 @@ function animate(now) {
   activeInteract = computeBestInteraction(enemyInteract);
   ui.setInteractPrompt(gameOver || missionComplete ? null : activeInteract);
 
-  // HUD & compact radar (NO enemies on radar)
+  // HUD & compact radar (throttled ~20Hz, NO enemies on radar)
   renderHUD();
   lastObjectiveTarget = getObjectiveTarget();
-  const nearInteractDist = computeNearestInteractiveDist(playerGroup.position.x, playerGroup.position.z);
-  shipMap.drawRadar(ui.el.radar, playerGroup.position, yaw, shipTime, nearInteractDist);
+  radarTimer -= dt;
+  if (radarTimer <= 0) {
+    radarTimer = 0.05;
+    const nearInteractDist = computeNearestInteractiveDist(playerGroup.position.x, playerGroup.position.z);
+    shipMap.drawRadar(ui.el.radar, playerGroup.position, yaw, shipTime, nearInteractDist);
+  }
 
   renderer.render(scene, camera);
 }
@@ -4062,6 +4174,10 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       },
       appVersion: APP_VERSION,
       appBuild: APP_BUILD,
+      fps: Math.round(fpsSmoothed),
+      hudHidden: Boolean(graphicsSettings.hudHidden),
+      flashlightIntensity: flashlight.intensity,
+      flashlightVisible: flashlight.visible,
       updateToastVisible: ui.isUpdateToastVisible?.() || false,
       envZone: currentEnvZone,
       shortcutDoorLocked: Boolean(shipMap.doors.door_machinery_shortcut?.locked),
@@ -4131,6 +4247,12 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       snapshot.hitEnemy = (idx = 0, zone = 'body', dmgMult = 1) => {
         const target = enemyManager.enemies[idx];
         return target ? enemyManager.applyHit(target, zone, playerGroup.position, dmgMult, { flinch: true, knockback: 0.25 }) : null;
+      };
+      snapshot.setHudHidden = (hidden) => {
+        graphicsSettings.hudHidden = Boolean(hidden);
+        saveGraphicsSettings(graphicsSettings);
+        applyGraphicsSettings();
+        ui.syncSettingsUI?.(audio.getSettings(), graphicsSettings);
       };
     }
     return snapshot;
