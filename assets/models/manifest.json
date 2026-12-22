@@ -1,5 +1,5 @@
 {
-  "version": "v16.5",
+  "version": "v16.6",
   "player": null,
   "playerFbx": "./assets/models/player/player.fbx",
   "playerTex": "./assets/textures/player/player.png",

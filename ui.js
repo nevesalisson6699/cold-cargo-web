@@ -1,7 +1,7 @@
 // UI & Modal Manager: Start Menu, Pause, Remappable Controls, Audio/Graphics Settings,
 // Inventory, Safe Keypad, Fuse Panel, HUD, Game Over, Mission Complete & Local Records
 
-import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=14';
+import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=15';
 
 const GFX_STORAGE_KEY = 'cold_cargo_gfx_v1';
 const CONTROLS_STORAGE_KEY = 'cold_cargo_controls_v1';
@@ -1104,11 +1104,20 @@ const elWeaponSlots = document.getElementById('weapon-slots');
         const isNote = itemId.startsWith('note_');
         const card = document.createElement('div');
         card.className = 'inv-card' + (isNote ? ' clickable' : '');
+        const badge = typeof def.icon === 'string' && def.icon.trim()
+          ? def.icon
+          : itemId.startsWith('note_')
+          ? 'NOTA'
+          : itemId.startsWith('fuse_')
+          ? 'FUSÍVEL'
+          : itemId.endsWith('_card')
+          ? 'KEY'
+          : '';
         card.innerHTML = `
-          <div class="inv-icon">${def.icon}</div>
-          <div>
-            <div class="inv-name" style="color:${def.color}">${def.name}</div>
-            <div class="inv-desc">${def.desc}</div>
+          <div class="inv-icon inv-badge" aria-hidden="true">${badge}</div>
+          <div class="inv-body">
+            <div class="inv-name" style="color:${def.color || '#e6edf5'}">${def.name || ''}</div>
+            <div class="inv-desc">${def.desc || ''}</div>
             ${isNote ? '<span class="inv-note-hint">Clique para ler</span>' : ''}
           </div>
         `;

@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=14';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=14';
-import { createCharacterTexturePack } from './textures.js?v=14';
+import { AudioEngine } from './audio.js?v=15';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=15';
+import { createCharacterTexturePack } from './textures.js?v=15';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=14';
-import { createEnemyManager } from './enemies.js?v=14';
-import { createGamepadManager } from './gamepad.js?v=14';
+} from './puzzles.js?v=15';
+import { createEnemyManager } from './enemies.js?v=15';
+import { createGamepadManager } from './gamepad.js?v=15';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=14';
+} from './ui.js?v=15';
 
-const APP_VERSION = '16.5';
-const APP_BUILD = 14;
-console.log('[COLD CARGO] v16.5 — Arsenal de 6 armas e fix arma na mao');
+const APP_VERSION = '16.6';
+const APP_BUILD = 15;
+console.log('[COLD CARGO] v16.6 — Inventario, lanterna/rotacao e pose por arma');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -148,8 +148,8 @@ scene.add(camera);
 const flashlight = new THREE.SpotLight(0xfff0d4, 22, 42, Math.PI / 5.0, 0.62, 1.65);
 flashlight.position.set(0.28, -0.06, -0.58);
 flashlight.target.position.set(0.08, -0.08, -14);
-camera.add(flashlight);
-camera.add(flashlight.target);
+scene.add(flashlight);
+scene.add(flashlight.target);
 
 function applyGraphicsSettings() {
   const q = graphicsSettings.quality;
@@ -416,6 +416,50 @@ function applyPlayerIdlePose(rig) {
   setPlayerBoneOffsets(rig.rightArm, 0.28, 0, -rig.armDrop);
   setPlayerBoneOffsets(rig.leftForeArm, 0.36, 0, 0);
   setPlayerBoneOffsets(rig.rightForeArm, 0.45, 0, 0);
+}
+
+// Pose family per equipped weapon: melee guard, pistol aim, long-gun support
+function getWeaponPoseClass(id) {
+  if (id === 'knife' || id === 'bat') return 'melee';
+  if (id === 'pistol') return 'pistol';
+  return 'long';
+}
+
+function applyWeaponArmPose(rig, poseClass, aiming, walkSwing, slash) {
+  if (!rig || !rig.hasBones) return;
+  const drop = rig.armDrop;
+  if (poseClass === 'melee') {
+    // Natural guard: arm low and bent at the side; fast forward slash on attack
+    const attacking = slash > 0;
+    setPlayerBoneOffsets(rig.rightArm, attacking ? 1.1 + slash * 0.95 : 0.36 + walkSwing * 0.4, 0, -drop);
+    setPlayerBoneOffsets(rig.rightForeArm, attacking ? 0.5 - slash * 0.25 : 0.78, 0, 0);
+    setPlayerBoneOffsets(rig.leftArm, 0.2 - walkSwing * 0.35, 0, drop);
+    setPlayerBoneOffsets(rig.leftForeArm, 0.44, 0, 0);
+    return;
+  }
+  if (poseClass === 'pistol') {
+    // Pistol: one extended arm on aim with a short recoil kick
+    const recoil = Math.min(0.22, recoilPitch) * 1.2;
+    if (aiming) {
+      setPlayerBoneOffsets(rig.rightArm, 1.48 - pitch * 0.7 - recoil, 0, -drop);
+      setPlayerBoneOffsets(rig.rightForeArm, 0.18, 0, 0);
+      setPlayerBoneOffsets(rig.leftArm, 0.62, 0, drop);
+      setPlayerBoneOffsets(rig.leftForeArm, 0.74, 0, 0);
+    } else {
+      setPlayerBoneOffsets(rig.rightArm, 0.62 + walkSwing * 0.18, 0, -drop);
+      setPlayerBoneOffsets(rig.rightForeArm, 0.56, 0, 0);
+      setPlayerBoneOffsets(rig.leftArm, 0.22 - walkSwing * 0.3, 0, drop);
+      setPlayerBoneOffsets(rig.leftForeArm, 0.46, 0, 0);
+    }
+    return;
+  }
+  // Long guns: both hands close to the chest, aligned with the barrel and sight
+  const recoil = Math.min(0.3, recoilPitch) * 1.3;
+  const rightArmPitch = aiming ? 1.34 - pitch * 0.6 - recoil : 1.06 + walkSwing * 0.1;
+  setPlayerBoneOffsets(rig.rightArm, rightArmPitch, 0, -drop);
+  setPlayerBoneOffsets(rig.rightForeArm, aiming ? 0.62 : 0.58, 0, 0);
+  setPlayerBoneOffsets(rig.leftArm, aiming ? 0.92 : 0.84, 0, drop);
+  setPlayerBoneOffsets(rig.leftForeArm, aiming ? 0.95 : 0.86, 0, 0);
 }
 
 function loadPlayerRiggedFbx() {
@@ -893,7 +937,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=14`,
+        `${path}?v=15`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -907,7 +951,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=14')
+    fetch('./assets/models/manifest.json?v=15')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1437,7 +1481,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v16.5',
+    version: 'v16.6',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -2295,6 +2339,8 @@ const tmpCamDesired = new THREE.Vector3();
 const tmpCamRayDir = new THREE.Vector3();
 const tmpCamLook = new THREE.Vector3();
 const tmpCamRight = new THREE.Vector3();
+const tmpFlashDir = new THREE.Vector3();
+const tmpFlashOrigin = new THREE.Vector3();
 const tmpSideOffset = new THREE.Vector3();
 const tmpMoveDir = new THREE.Vector3();
 
@@ -3229,7 +3275,7 @@ function animate(now) {
       enemyManager.resolvePlayerEnemyCollision(playerGroup.position);
       shipMap.resolveHorizontalCollision(playerGroup.position, PLAYER_RADIUS);
 
-      const desiredYaw = isAiming ? yaw : Math.atan2(-tmpMoveDir.x, -tmpMoveDir.z);
+      const desiredYaw = yaw;
       let diff = desiredYaw - playerGroup.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
@@ -3246,12 +3292,10 @@ function animate(now) {
       if (staminaExhausted && stamina >= STAMINA_EXHAUST_RECOVER) {
         staminaExhausted = false;
       }
-      if (isAiming) {
-        let diff = yaw - playerGroup.rotation.y;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        playerGroup.rotation.y += diff * Math.min(1, dt * 16);
-      }
+      let diff = yaw - playerGroup.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      playerGroup.rotation.y += diff * Math.min(1, dt * 16);
     }
   }
 
@@ -3263,13 +3307,24 @@ function animate(now) {
   leftLegPivot.rotation.x = legSwing;
   rightLegPivot.rotation.x = -legSwing;
   leftArmPivot.rotation.x = isAiming ? 0.35 : -legSwing * 0.4;
+  const weaponPoseClass = getWeaponPoseClass(weapon);
+  const swingPhase = knifeSwingTimer > 0 ? 1 - knifeSwingTimer / 0.25 : 0;
+  const slashSin = knifeSwingTimer > 0 ? Math.sin(swingPhase * Math.PI) : 0;
+  let armPivotTarget;
+  if (weaponPoseClass === 'melee') {
+    armPivotTarget = knifeSwingTimer > 0 ? Math.PI / 2 - swingPhase * 1.2 : 0.62 - legSwing * 0.22;
+  } else if (weaponPoseClass === 'pistol') {
+    armPivotTarget = isAiming
+      ? Math.PI / 2 + pitch * 0.4 + recoilPitch * 0.9
+      : 0.72 - legSwing * 0.18;
+  } else {
+    armPivotTarget = isAiming
+      ? Math.PI / 2 + pitch * 0.4 + recoilPitch * 1.2
+      : 1.02 - legSwing * 0.12;
+  }
   rightArmPivot.rotation.x = THREE.MathUtils.lerp(
     rightArmPivot.rotation.x,
-    knifeSwingTimer > 0
-      ? Math.PI / 2 - (knifeSwingTimer / 0.25) * 1.2
-      : isAiming
-      ? Math.PI / 2 + pitch * 0.4 + recoilPitch * 1.4
-      : -legSwing * 0.3 + 0.15,
+    armPivotTarget,
     Math.min(1, animDt * 18)
   );
 
@@ -3296,18 +3351,9 @@ function animate(now) {
         playerRig.hips.bone.position.x = playerRig.hips.restPos.x;
         playerRig.hips.bone.position.z = playerRig.hips.restPos.z;
       }
-      // Upper-arm override only while aiming or slashing with knife (keeps laser/weapon aligned)
-      const slashSin = knifeSwingTimer > 0 ? Math.sin((knifeSwingTimer / 0.25) * Math.PI) : 0;
-      if (isAiming || slashSin > 0) {
-        const drop = playerRig.armDrop;
-        const rightPitch = isAiming ? 1.48 - pitch * 0.7 - recoilPitch * 1.4 : 1.15 + slashSin * 0.9;
-        setPlayerBoneOffsets(playerRig.rightArm, rightPitch, 0, -drop);
-        setPlayerBoneOffsets(playerRig.rightForeArm, isAiming ? 0.18 : 0.45 + slashSin * 0.3, 0, 0);
-        if (isAiming) {
-          setPlayerBoneOffsets(playerRig.leftArm, 0.65, 0, drop);
-          setPlayerBoneOffsets(playerRig.leftForeArm, 0.72, 0, 0);
-        }
-      }
+      // Weapon-class arm pose (melee guard, pistol aim, long-gun support)
+      const armSwing = Math.sin(walkCycle) * (0.1 + 0.36 * playerAnimSpeed);
+      applyWeaponArmPose(playerRig, weaponPoseClass, isAiming, armSwing, slashSin);
     } else {
       // Automatic procedural fallback if GLB clips are still loading or unavailable
       if (playerRig.hips) {
@@ -3331,19 +3377,8 @@ function animate(now) {
       setPlayerBoneOffsets(playerRig.spine1, lean * 0.5 + breath * 0.5, twist * 0.5, 0);
       setPlayerBoneOffsets(playerRig.head, -lean * 0.35, 0, 0);
 
-      const drop = playerRig.armDrop;
       const armSwing = Math.sin(walkCycle) * (0.08 + 0.38 * playerAnimSpeed);
-      setPlayerBoneOffsets(playerRig.leftArm, isAiming ? 0.65 : 0.14 - armSwing, 0, drop);
-      setPlayerBoneOffsets(playerRig.leftForeArm, isAiming ? 0.72 : 0.36, 0, 0);
-
-      const slashSin = knifeSwingTimer > 0 ? Math.sin((knifeSwingTimer / 0.25) * Math.PI) : 0;
-      const rightPitch = isAiming
-        ? 1.48 - pitch * 0.7 - recoilPitch * 1.4
-        : slashSin > 0
-        ? 1.15 + slashSin * 0.9
-        : 0.28 + armSwing;
-      setPlayerBoneOffsets(playerRig.rightArm, rightPitch, 0, -drop);
-      setPlayerBoneOffsets(playerRig.rightForeArm, isAiming ? 0.18 : 0.45 + slashSin * 0.3, 0, 0);
+      applyWeaponArmPose(playerRig, weaponPoseClass, isAiming, armSwing, slashSin);
     }
   }
 
@@ -3499,8 +3534,20 @@ function animate(now) {
   camera.rotateZ(rollRad);
   camera.updateMatrixWorld();
 
-  // Keep flashlight SpotLight ahead of the player so it never blows out the nape
-  flashlight.position.z = -(safeDist + 0.35);
+  // Flashlight: origin ahead of the player; target along the camera view direction
+  camera.getWorldDirection(tmpFlashDir);
+  if (tmpFlashDir.lengthSq() < 0.0001) tmpFlashDir.set(-sinY, 0, -cosY);
+  tmpFlashDir.normalize();
+  tmpFlashOrigin.set(
+    playerGroup.position.x,
+    playerGroup.position.y + 1.5,
+    playerGroup.position.z
+  )
+    .addScaledVector(tmpFlashDir, 0.4)
+    .addScaledVector(tmpCamRight, 0.22);
+  flashlight.position.copy(tmpFlashOrigin);
+  flashlight.target.position.copy(tmpFlashOrigin).addScaledVector(tmpFlashDir, 14);
+  flashlight.target.updateMatrixWorld();
 
   // Hide player body meshes if camera pulls closer than 0.75m (keeps flashlight visible!)
   playerMeshHidden = camera.position.distanceTo(tmpCamPivot) < CAM_HIDE_PLAYER_DIST;
