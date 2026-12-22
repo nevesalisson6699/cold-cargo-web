@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=23';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=23';
-import { createCharacterTexturePack } from './textures.js?v=23';
+import { AudioEngine } from './audio.js?v=24';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=24';
+import { createCharacterTexturePack } from './textures.js?v=24';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=23';
-import { createEnemyManager } from './enemies.js?v=23';
-import { createGamepadManager } from './gamepad.js?v=23';
+} from './puzzles.js?v=24';
+import { createEnemyManager } from './enemies.js?v=24';
+import { createGamepadManager } from './gamepad.js?v=24';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=23';
+} from './ui.js?v=24';
 
-const APP_VERSION = '17.4';
-const APP_BUILD = 23;
-console.log('[COLD CARGO] v17.4 — Vozes PT-BR no radio');
+const APP_VERSION = '17.5';
+const APP_BUILD = 24;
+console.log('[COLD CARGO] v17.5 — Rastejador, LoS/andares e passada sincronizada');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -782,7 +782,7 @@ function setPlayerAnimState(desiredName) {
   next.setEffectiveWeight(1.0);
   next.play();
   if (prev && prev !== next) {
-    prev.crossFadeTo(next, 0.16, false);
+    prev.crossFadeTo(next, 0.2, false);
   }
   playerAnimState = chosen;
 }
@@ -1016,7 +1016,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=23`,
+        `${path}?v=24`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -1030,7 +1030,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=23')
+    fetch('./assets/models/manifest.json?v=24')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1435,6 +1435,7 @@ let bodyBankRoll = 0;
 const playerHitSpring = { pitch: 0, vPitch: 0, roll: 0, vRoll: 0, headPitch: 0, vHeadPitch: 0 };
 let recoilPitch = 0;
 let walkCycle = 0;
+let playerActualSpeed = 0;
 let footstepTimer = 0;
 let shipTime = 0;
 let shipRollDeg = 0;
@@ -1495,6 +1496,7 @@ const enemyManager = createEnemyManager({
   scene,
   shootables,
   resolveHorizontalCollision: shipMap.resolveHorizontalCollision,
+  hasLineOfSight: shipMap.hasLineOfSight,
   getFloorHeight: shipMap.getFloorHeight,
   onPlayerDamage: (dmg) => applyPlayerDamage(dmg),
   onParasiteAlert: () => audio.playParasiteScreech(),
@@ -1630,7 +1632,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v17.4',
+    version: 'v17.5',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -2237,6 +2239,8 @@ function resetGame() {
     playerMixer.stopAllAction();
     playerAnimState = null;
     playerAnimSpeed = 0;
+    playerActualSpeed = 0;
+    walkCycle = 0;
     lastMoveF = 0;
     lastMoveR = 0;
     if (playerActions.idle) setPlayerAnimState('idle');
@@ -3452,6 +3456,9 @@ function animate(now) {
   }
 
   // Movement
+  const animDt = Math.min(0.05, Math.max(0, dt));
+  const prevPlayerX = playerGroup.position.x;
+  const prevPlayerZ = playerGroup.position.z;
   let moving = false;
   let sprinting = false;
   if (!gameOver && !missionComplete && !ui.isModalOpen()) {
@@ -3506,13 +3513,6 @@ function animate(now) {
       const desiredYaw = yaw;
       lowerBodyYaw += wrapAngleRad(desiredYaw - lowerBodyYaw) * Math.min(1, dt * (isAiming ? 13 : 7.5));
       playerGroup.rotation.y = lowerBodyYaw;
-
-      walkCycle += dt * (sprinting ? 13 : 8.5);
-      footstepTimer -= dt;
-      if (footstepTimer <= 0) {
-        footstepTimer = sprinting ? 0.31 : isAiming ? 0.56 : 0.44;
-        audio.playFootstep(isIndoors, sprinting, currentSector);
-      }
     } else {
       stamina = Math.min(PLAYER_MAX_STAMINA, stamina + STAMINA_REGEN_IDLE * dt);
       if (staminaExhausted && stamina >= STAMINA_EXHAUST_RECOVER) {
@@ -3526,8 +3526,20 @@ function animate(now) {
     }
   }
 
+  // Compute real horizontal velocity AFTER collision resolution to prevent foot sliding
+  const movedHoriz = Math.hypot(playerGroup.position.x - prevPlayerX, playerGroup.position.z - prevPlayerZ);
+  const instPlayerSpeed = dt > 0.0005 ? Math.min(12, movedHoriz / dt) : 0;
+  playerActualSpeed = THREE.MathUtils.lerp(playerActualSpeed, instPlayerSpeed, Math.min(1, dt * 14));
+  if (playerActualSpeed > 0.12 && dodgeTimer <= 0) {
+    walkCycle += animDt * playerActualSpeed * 2.15;
+    footstepTimer -= dt * THREE.MathUtils.clamp(playerActualSpeed / WALK_SPEED, 0.35, 1.85);
+    if (footstepTimer <= 0) {
+      footstepTimer = sprinting ? 0.36 : 0.46;
+      audio.playFootstep(isIndoors, sprinting, currentSector);
+    }
+  }
+
   // Player animation (fluid idle, torso/hip separation, banking, full leg chain & hit spring)
-  const animDt = Math.min(0.05, Math.max(0, dt));
   const yawDelta = wrapAngleRad(yaw - prevCameraYaw);
   prevCameraYaw = yaw;
   const yawRate = animDt > 0.001 ? THREE.MathUtils.clamp(yawDelta / animDt, -8, 8) : 0;
@@ -3540,9 +3552,9 @@ function animate(now) {
   stepSpringValue(playerHitSpring, 'roll', 'vRoll', 0, 105, 12.5, animDt, 0.16);
   stepSpringValue(playerHitSpring, 'headPitch', 'vHeadPitch', 0, 130, 14.0, animDt, 0.22);
 
-  const targetAnimSpeed = dodgeTimer > 0 ? 2.2 : moving ? (sprinting ? 1.35 : isAiming ? 0.55 : 0.9) : 0;
-  playerAnimSpeed = THREE.MathUtils.lerp(playerAnimSpeed, targetAnimSpeed, Math.min(1, animDt * 12));
-  const legSwing = moving ? Math.sin(walkCycle) * 0.55 : 0;
+  const targetAnimSpeed = dodgeTimer > 0 ? 1.8 : THREE.MathUtils.clamp(playerActualSpeed / WALK_SPEED, 0, 1.55);
+  playerAnimSpeed = THREE.MathUtils.lerp(playerAnimSpeed, targetAnimSpeed, Math.min(1, animDt * 11));
+  const legSwing = playerAnimSpeed > 0.04 ? Math.sin(walkCycle) * 0.52 * Math.min(1.25, playerAnimSpeed) : 0;
   leftLegPivot.rotation.x = legSwing;
   rightLegPivot.rotation.x = -legSwing;
   leftArmPivot.rotation.x = isAiming ? 0.35 : -legSwing * 0.4;
@@ -3576,17 +3588,18 @@ function animate(now) {
     const headIdlePitch = Math.sin(shipTime * 0.93 + 0.8) * 0.04;
     const idleArmPhase = Math.sin(shipTime * 1.85) * 0.045 * idleFactor;
 
+    const actuallyMoving = playerActualSpeed > 0.22;
     const desiredClip = dodgeTimer > 0
       ? 'dodge'
-      : moving && sprinting
+      : actuallyMoving && sprinting
       ? 'run'
-      : moving && lastMoveF < 0
+      : actuallyMoving && lastMoveF < 0
       ? 'walk_back'
-      : moving && lastMoveF === 0 && lastMoveR < 0
+      : actuallyMoving && lastMoveF === 0 && lastMoveR < 0
       ? 'strafe_left'
-      : moving && lastMoveF === 0 && lastMoveR > 0
+      : actuallyMoving && lastMoveF === 0 && lastMoveR > 0
       ? 'strafe_right'
-      : moving
+      : actuallyMoving
       ? 'walk'
       : 'idle';
 
@@ -3594,6 +3607,22 @@ function animate(now) {
       // Reset every bone to rest pose BEFORE mixer update so untracked bones (like spine1) NEVER accumulate rotations!
       resetPlayerRigToRest(playerRig);
       setPlayerAnimState(desiredClip);
+      const activeAction = playerAnimState ? playerActions[playerAnimState] : null;
+      if (activeAction) {
+        if (playerAnimState === 'dodge') activeAction.setEffectiveTimeScale(1.35);
+        else if (playerAnimState === 'run') {
+          activeAction.setEffectiveTimeScale(THREE.MathUtils.clamp(playerActualSpeed / SPRINT_SPEED, 0.55, 1.35));
+        } else if (
+          playerAnimState === 'walk' ||
+          playerAnimState === 'walk_back' ||
+          playerAnimState === 'strafe_left' ||
+          playerAnimState === 'strafe_right'
+        ) {
+          activeAction.setEffectiveTimeScale(THREE.MathUtils.clamp(playerActualSpeed / WALK_SPEED, 0.45, 1.35));
+        } else {
+          activeAction.setEffectiveTimeScale(1.0);
+        }
+      }
       playerMixer.update(animDt);
       // Lock horizontal hips position so root motion NEVER desyncs player collider
       if (playerRig.hips) {
@@ -3621,7 +3650,7 @@ function animate(now) {
       addPlayerBoneOffsets(playerRig.neck, neckPitch, neckYaw, 0);
       addPlayerBoneOffsets(playerRig.head, headPitchOff, headYawOff, THREE.MathUtils.clamp(-bodyBankRoll * 0.25, -0.1, 0.1));
       // Weapon-class arm pose (preserves all 6 weapons & RightHand mount) + subtle idle breathing phase
-      const armSwing = Math.sin(walkCycle) * (0.08 + 0.36 * playerAnimSpeed) + idleArmPhase;
+      const armSwing = Math.sin(walkCycle) * (0.36 * playerAnimSpeed) + idleArmPhase;
       applyWeaponArmPose(playerRig, weaponPoseClass, isAiming, armSwing, slashSin);
       addPlayerBoneOffsets(playerRig.leftShoulder, shBreath * 0.45, 0, 0);
       addPlayerBoneOffsets(playerRig.rightShoulder, shBreath * 0.38, 0, 0);
@@ -3637,10 +3666,10 @@ function animate(now) {
         );
         setPlayerBoneOffsets(playerRig.hips, 0, -torsoTwistYaw * 0.15, THREE.MathUtils.clamp(bodyBankRoll * 0.5 + weightShift * 1.4, -0.16, 0.16));
       }
-      const strideL = Math.sin(walkCycle) * (0.03 + 0.56 * playerAnimSpeed);
-      const strideR = Math.sin(walkCycle + Math.PI) * (0.03 + 0.56 * playerAnimSpeed);
-      const kneeL = -Math.max(0, Math.sin(walkCycle - 0.55)) * (0.04 + 0.72 * playerAnimSpeed);
-      const kneeR = -Math.max(0, Math.sin(walkCycle + Math.PI - 0.55)) * (0.04 + 0.72 * playerAnimSpeed);
+      const strideL = Math.sin(walkCycle) * (0.56 * playerAnimSpeed);
+      const strideR = Math.sin(walkCycle + Math.PI) * (0.56 * playerAnimSpeed);
+      const kneeL = -Math.max(0, Math.sin(walkCycle - 0.55)) * (0.72 * playerAnimSpeed);
+      const kneeR = -Math.max(0, Math.sin(walkCycle + Math.PI - 0.55)) * (0.72 * playerAnimSpeed);
       const footL = Math.cos(walkCycle - 0.35) * 0.26 * playerAnimSpeed;
       const footR = Math.cos(walkCycle + Math.PI - 0.35) * 0.26 * playerAnimSpeed;
       setPlayerBoneOffsets(playerRig.leftUpLeg, strideL, 0, 0);
@@ -3667,7 +3696,7 @@ function animate(now) {
       setPlayerBoneOffsets(playerRig.neck, neckPitch, neckYaw, 0);
       setPlayerBoneOffsets(playerRig.head, headPitchOff, headYawOff, THREE.MathUtils.clamp(-bodyBankRoll * 0.25, -0.1, 0.1));
 
-      const armSwing = Math.sin(walkCycle) * (0.06 + 0.38 * playerAnimSpeed) + idleArmPhase;
+      const armSwing = Math.sin(walkCycle) * (0.38 * playerAnimSpeed) + idleArmPhase;
       applyWeaponArmPose(playerRig, weaponPoseClass, isAiming, armSwing, slashSin);
       addPlayerBoneOffsets(playerRig.leftShoulder, shBreath * 0.45, 0, 0);
       addPlayerBoneOffsets(playerRig.rightShoulder, shBreath * 0.38, 0, 0);
@@ -4166,6 +4195,8 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       weaponAmmo: JSON.parse(JSON.stringify(weaponAmmo)),
       dodging: dodgeTimer > 0,
       dodgeCooldown: Number(dodgeCooldown.toFixed(2)),
+      playerActualSpeed: Number(playerActualSpeed.toFixed(3)),
+      walkCycle: Number(walkCycle.toFixed(3)),
       heliProgress: Number(heliProgress.toFixed(2)),
       boss: enemyManager.getBossSnapshot?.() || null,
       isAiming,
@@ -4282,6 +4313,16 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       };
       snapshot.fireOnce = () => fireWeapon();
       snapshot.playRadioDialogue = (id) => audio.playRadioDialogue?.(id);
+      snapshot.hasLineOfSight = (ax, ay, az, bx, by, bz) => shipMap.hasLineOfSight(ax, ay, az, bx, by, bz);
+      snapshot.canEnemyAttack = (idx = 0) => enemyManager.canAttackPlayer(enemyManager.enemies[idx], playerGroup.position);
+      snapshot.setEnemyPos = (idx = 0, x = 0, y = 0, z = 0) => {
+        const e = enemyManager.enemies[idx];
+        if (e) {
+          e.root.position.set(x, y, z);
+          e.state = 'PERSEGUINDO';
+          e.attackCooldown = 0;
+        }
+      };
     }
     return snapshot;
   },

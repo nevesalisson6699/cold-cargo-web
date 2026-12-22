@@ -4,8 +4,8 @@
 // Level 2 (Y=8.4): Captain's Bridge / Passadiço (Panoramic windows, Helm, Console, Distress Radio)
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { WORLD_OBJECT_SPECS } from './puzzles.js?v=23';
-import { createTexturePack } from './textures.js?v=23';
+import { WORLD_OBJECT_SPECS } from './puzzles.js?v=24';
+import { createTexturePack } from './textures.js?v=24';
 
 export const MAP_BOUNDS = { minX: -22, maxX: 22, minZ: -64, maxZ: 34 };
 export const LEVEL_HEIGHTS = [0.0, 4.2, 8.4];
@@ -173,6 +173,66 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
         }
       }
     }
+  }
+
+  function hasLineOfSight(ax, ay, az, bx, by, bz) {
+    if (Math.abs(ay - by) > 1.8) return false;
+    const y0 = ay + 1.15;
+    const y1 = by + 1.15;
+    const dx = bx - ax;
+    const dy = y1 - y0;
+    const dz = bz - az;
+    if (dx * dx + dy * dy + dz * dz < 0.0001) return true;
+    const minSegY = y0 < y1 ? y0 : y1;
+    const maxSegY = y0 > y1 ? y0 : y1;
+
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
+      if (!c.enabled) continue;
+      if (maxSegY < c.minY + 0.05 || minSegY > c.maxY - 0.05) continue;
+
+      let tMin = 0.02;
+      let tMax = 0.98;
+
+      if (Math.abs(dx) < 1e-6) {
+        if (ax < c.minX || ax > c.maxX) continue;
+      } else {
+        const inv = 1 / dx;
+        let t1 = (c.minX - ax) * inv;
+        let t2 = (c.maxX - ax) * inv;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        if (t1 > tMin) tMin = t1;
+        if (t2 < tMax) tMax = t2;
+        if (tMin > tMax) continue;
+      }
+
+      if (Math.abs(dz) < 1e-6) {
+        if (az < c.minZ || az > c.maxZ) continue;
+      } else {
+        const inv = 1 / dz;
+        let t1 = (c.minZ - az) * inv;
+        let t2 = (c.maxZ - az) * inv;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        if (t1 > tMin) tMin = t1;
+        if (t2 < tMax) tMax = t2;
+        if (tMin > tMax) continue;
+      }
+
+      if (Math.abs(dy) < 1e-6) {
+        if (y0 < c.minY || y0 > c.maxY) continue;
+      } else {
+        const inv = 1 / dy;
+        let t1 = (c.minY - y0) * inv;
+        let t2 = (c.maxY - y0) * inv;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        if (t1 > tMin) tMin = t1;
+        if (t2 < tMax) tMax = t2;
+        if (tMin > tMax) continue;
+      }
+
+      if (tMin <= tMax) return false;
+    }
+    return true;
   }
 
   const texPack = createTexturePack(THREE, maxAnisotropy);
@@ -1901,6 +1961,7 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     getEnvironmentalZone,
     checkSteamHazard,
     resolveHorizontalCollision,
+    hasLineOfSight,
     setGraphicsQuality,
     setGeneratorVisuals,
     setExtractionBeacon,
