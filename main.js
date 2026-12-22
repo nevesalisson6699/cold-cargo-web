@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=25';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=25';
-import { createCharacterTexturePack } from './textures.js?v=25';
+import { AudioEngine } from './audio.js?v=26';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=26';
+import { createCharacterTexturePack } from './textures.js?v=26';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=25';
-import { createEnemyManager } from './enemies.js?v=25';
-import { createGamepadManager } from './gamepad.js?v=25';
+} from './puzzles.js?v=26';
+import { createEnemyManager } from './enemies.js?v=26';
+import { createGamepadManager } from './gamepad.js?v=26';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=25';
+} from './ui.js?v=26';
 
-const APP_VERSION = '17.6';
-const APP_BUILD = 25;
-console.log('[COLD CARGO] v17.6 — Pause 1 ESC, tutorial de teclas e progresso na HUD');
+const APP_VERSION = '17.7';
+const APP_BUILD = 26;
+console.log('[COLD CARGO] v17.7 — Audio no menu, musica dinamica e vozes expressivas');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -1016,7 +1016,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=25`,
+        `${path}?v=26`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -1030,7 +1030,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=25')
+    fetch('./assets/models/manifest.json?v=26')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1568,6 +1568,8 @@ const ui = createUI({
     audio.setSettings(nextAudio);
     audio.ensure();
   },
+  onMenuHover: () => audio.playMenuHover?.(),
+  onMenuClick: () => audio.playMenuClick?.(),
   onGraphicsChange: (nextGfx) => {
     graphicsSettings.quality = nextGfx.quality;
     graphicsSettings.shipBob = nextGfx.shipBob;
@@ -1639,7 +1641,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v17.6',
+    version: 'v17.7',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -2342,6 +2344,13 @@ try {
 // Input Handling
 // ---------------------------------------------------------------------------
 const keys = {};
+
+// Unlock Web Audio cleanly on first user gesture so start-menu ambience begins seamlessly
+function unlockAudioOnGesture() {
+  audio.ensure();
+}
+window.addEventListener('pointerdown', unlockAudioOnGesture, { once: true, passive: true });
+window.addEventListener('keydown', unlockAudioOnGesture, { once: true, passive: true });
 
 function pauseGameFromGameplay() {
   if (!started || paused || gameOver || missionComplete || introActive || ui.isTutorialOpen?.()) return;
@@ -3407,6 +3416,8 @@ function animate(now) {
     } else {
       enemyManager.animatePreviewRig?.(activeExtrasPreview, now * 0.001);
     }
+    audio.updateMenuAmbience?.(dt, true);
+    audio.updateTensionMusic?.(dt, 0, false);
     renderer.render(extrasScene, extrasCamera);
     return;
   }
@@ -3419,6 +3430,7 @@ function animate(now) {
     }
     audio.stopTension?.();
     if (tutorialPendingIntro) {
+      audio.updateMenuAmbience?.(dt, true);
       shipTime += dt;
       shipMap.update(dt, shipTime, false, graphicsSettings.quality, () => {});
     }
@@ -3466,6 +3478,8 @@ function animate(now) {
     }
     shipTime += dt;
     shipMap.update(dt, shipTime, false, graphicsSettings.quality, () => {});
+    audio.updateMenuAmbience?.(dt, true);
+    audio.updateTensionMusic?.(dt, 0, false);
     const orbit = shipTime * 0.14;
     camera.position.set(11.5 + Math.sin(orbit) * 6.5, 8.2 + Math.sin(orbit * 0.7) * 0.8, 12.0 + Math.cos(orbit) * 8.5);
     camera.lookAt(-2.5, 4.2, -16);
@@ -4162,6 +4176,7 @@ function animate(now) {
   const activeSim = started && !paused && !gameOver && !missionComplete && !introActive && !ui.isMapOpen();
   const bossSnap = enemyManager.getBossSnapshot?.();
   ui.updateBossHUD?.(activeSim ? bossSnap : null);
+  audio.updateMenuAmbience?.(dt, false);
   audio.updateTension?.(dt, playerHP, activeSim);
   audio.updateBreathing?.(dt, stamina, playerHP, activeSim);
   audio.updateDistantEvents?.(dt, activeSim);
@@ -4383,6 +4398,7 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       audioSamplesLoaded: audio.getLoadedSampleCount?.() || 0,
       radioVoicesCount: audio.getRadioVoiceCount?.() || 0,
       hasRadioDialogue: typeof audio.playRadioDialogue === 'function',
+      audioState: audio.getDebugState?.() || null,
       updateToastVisible: ui.isUpdateToastVisible?.() || false,
       envZone: currentEnvZone,
       shortcutDoorLocked: Boolean(shipMap.doors.door_machinery_shortcut?.locked),

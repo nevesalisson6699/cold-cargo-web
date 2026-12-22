@@ -1,7 +1,7 @@
 // UI & Modal Manager: Start Menu, Pause, Remappable Controls, Audio/Graphics Settings,
 // Inventory, Safe Keypad, Fuse Panel, HUD, Game Over, Mission Complete & Local Records
 
-import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=25';
+import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=26';
 
 const GFX_STORAGE_KEY = 'cold_cargo_gfx_v1';
 const CONTROLS_STORAGE_KEY = 'cold_cargo_controls_v1';
@@ -360,6 +360,8 @@ export function createUI({
   onRestart,
   onReturnToMenu,
   onAudioChange,
+  onMenuHover,
+  onMenuClick,
   onGraphicsChange,
   onControlsChange,
   onDifficultyChange,
@@ -660,6 +662,8 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   const elAudioMasterVal = document.getElementById('audio-master-val');
   const elAudioSfx = document.getElementById('audio-sfx');
   const elAudioSfxVal = document.getElementById('audio-sfx-val');
+  const elAudioMusic = document.getElementById('audio-music');
+  const elAudioMusicVal = document.getElementById('audio-music-val');
   const elAudioAmbient = document.getElementById('audio-ambient');
   const elAudioAmbientVal = document.getElementById('audio-ambient-val');
   const elAudioMuted = document.getElementById('audio-muted');
@@ -1098,6 +1102,11 @@ const elWeaponSlots = document.getElementById('weapon-slots');
       elAudioMasterVal.textContent = `${Math.round(audioSettings.master * 100)}%`;
       elAudioSfx.value = String(Math.round(audioSettings.sfx * 100));
       elAudioSfxVal.textContent = `${Math.round(audioSettings.sfx * 100)}%`;
+      if (elAudioMusic) {
+        const m = Number.isFinite(audioSettings.music) ? audioSettings.music : 0.7;
+        elAudioMusic.value = String(Math.round(m * 100));
+        if (elAudioMusicVal) elAudioMusicVal.textContent = `${Math.round(m * 100)}%`;
+      }
       elAudioAmbient.value = String(Math.round(audioSettings.ambient * 100));
       elAudioAmbientVal.textContent = `${Math.round(audioSettings.ambient * 100)}%`;
       elAudioMuted.checked = Boolean(audioSettings.muted);
@@ -1646,17 +1655,34 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   const emitAudio = () => {
     const master = Number(elAudioMaster.value) / 100;
     const sfx = Number(elAudioSfx.value) / 100;
+    const music = elAudioMusic ? Number(elAudioMusic.value) / 100 : 0.7;
     const ambient = Number(elAudioAmbient.value) / 100;
     const muted = elAudioMuted.checked;
     elAudioMasterVal.textContent = `${elAudioMaster.value}%`;
     elAudioSfxVal.textContent = `${elAudioSfx.value}%`;
+    if (elAudioMusicVal && elAudioMusic) elAudioMusicVal.textContent = `${elAudioMusic.value}%`;
     elAudioAmbientVal.textContent = `${elAudioAmbient.value}%`;
-    onAudioChange?.({ master, sfx, ambient, muted });
+    onAudioChange?.({ master, sfx, music, ambient, muted });
   };
   elAudioMaster.addEventListener('input', emitAudio);
   elAudioSfx.addEventListener('input', emitAudio);
+  elAudioMusic?.addEventListener('input', emitAudio);
   elAudioAmbient.addEventListener('input', emitAudio);
   elAudioMuted.addEventListener('change', emitAudio);
+
+  // Subtle hover/click audio feedback on menu & modal buttons
+  const UI_BTN_SELECTOR = '.menu-nav-btn, .btn-primary, .btn-secondary, .btn-danger, .diff-btn, .opt-tab-btn';
+  document.addEventListener('mouseover', (e) => {
+    const btn = e.target?.closest?.(UI_BTN_SELECTOR);
+    if (!btn || btn.disabled) return;
+    if (e.relatedTarget && btn.contains(e.relatedTarget)) return;
+    onMenuHover?.();
+  });
+  document.addEventListener('click', (e) => {
+    const btn = e.target?.closest?.(UI_BTN_SELECTOR);
+    if (!btn || btn.disabled) return;
+    onMenuClick?.();
+  });
 
   // Graphics controls
   const emitGfx = () => {

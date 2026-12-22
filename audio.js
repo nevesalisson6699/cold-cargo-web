@@ -3,28 +3,29 @@
 const AUDIO_STORAGE_KEY = 'cold_cargo_audio_v1';
 
 const SAMPLE_PATHS = {
-  pistol: './assets/audio/weapons/pistol.mp3?v=25',
-  shotgun: './assets/audio/weapons/shotgun.mp3?v=25',
-  smg: './assets/audio/weapons/smg.mp3?v=25',
-  rifle: './assets/audio/weapons/rifle.mp3?v=25',
-  reload: './assets/audio/weapons/reload.mp3?v=25',
-  empty: './assets/audio/weapons/empty.mp3?v=25',
-  knife: './assets/audio/weapons/knife.mp3?v=25',
-  bat: './assets/audio/weapons/bat.mp3?v=25',
-  zombie_attack: './assets/audio/sfx/zombie_attack.mp3?v=25',
-  zombie_hurt: './assets/audio/sfx/zombie_hurt.mp3?v=25',
-  zombie_death: './assets/audio/sfx/zombie_death.mp3?v=25',
-  zombie_growl: './assets/audio/sfx/zombie_growl.mp3?v=25',
-  zombie_scream: './assets/audio/sfx/zombie_scream.mp3?v=25',
-  zombie_crawler: './assets/audio/sfx/zombie_crawler.mp3?v=25',
-  bullet_hit: './assets/audio/sfx/bullet_hit.mp3?v=25',
-  flashlight_click: './assets/audio/sfx/flashlight_click.mp3?v=25',
-  ammo_pickup: './assets/audio/sfx/ammo_pickup.mp3?v=25',
+  pistol: './assets/audio/weapons/pistol.mp3?v=26',
+  shotgun: './assets/audio/weapons/shotgun.mp3?v=26',
+  smg: './assets/audio/weapons/smg.mp3?v=26',
+  rifle: './assets/audio/weapons/rifle.mp3?v=26',
+  reload: './assets/audio/weapons/reload.mp3?v=26',
+  empty: './assets/audio/weapons/empty.mp3?v=26',
+  knife: './assets/audio/weapons/knife.mp3?v=26',
+  bat: './assets/audio/weapons/bat.mp3?v=26',
+  zombie_attack: './assets/audio/sfx/zombie_attack.mp3?v=26',
+  zombie_hurt: './assets/audio/sfx/zombie_hurt.mp3?v=26',
+  zombie_death: './assets/audio/sfx/zombie_death.mp3?v=26',
+  zombie_growl: './assets/audio/sfx/zombie_growl.mp3?v=26',
+  zombie_scream: './assets/audio/sfx/zombie_scream.mp3?v=26',
+  zombie_crawler: './assets/audio/sfx/zombie_crawler.mp3?v=26',
+  bullet_hit: './assets/audio/sfx/bullet_hit.mp3?v=26',
+  flashlight_click: './assets/audio/sfx/flashlight_click.mp3?v=26',
+  ammo_pickup: './assets/audio/sfx/ammo_pickup.mp3?v=26',
 };
 
 const DEFAULT_AUDIO_SETTINGS = {
   master: 0.8,
   sfx: 0.85,
+  music: 0.7,
   ambient: 0.65,
   muted: false,
 };
@@ -37,6 +38,7 @@ function loadAudioSettings() {
     return {
       master: Number.isFinite(parsed.master) ? Math.min(1, Math.max(0, parsed.master)) : DEFAULT_AUDIO_SETTINGS.master,
       sfx: Number.isFinite(parsed.sfx) ? Math.min(1, Math.max(0, parsed.sfx)) : DEFAULT_AUDIO_SETTINGS.sfx,
+      music: Number.isFinite(parsed.music) ? Math.min(1, Math.max(0, parsed.music)) : DEFAULT_AUDIO_SETTINGS.music,
       ambient: Number.isFinite(parsed.ambient) ? Math.min(1, Math.max(0, parsed.ambient)) : DEFAULT_AUDIO_SETTINGS.ambient,
       muted: Boolean(parsed.muted),
     };
@@ -51,7 +53,9 @@ export class AudioEngine {
     this.ctx = null;
     this.masterGain = null;
     this.sfxGain = null;
+    this.musicGain = null;
     this.ambientGain = null;
+    this.radioDuckGain = null;
     this.rainFilter = null;
     this.rainLevel = null;
     this.generatorHum = null;
@@ -67,6 +71,19 @@ export class AudioEngine {
     this._radioChainIn = null;
     this._activeRadioSource = null;
     this._activeRadioStatic = null;
+    this._radioDucking = false;
+    this._menuAmbienceActive = false;
+    this._musicActive = false;
+  }
+
+  getDebugState() {
+    return {
+      state: this.ctx?.state || 'none',
+      menuAmbienceActive: this._menuAmbienceActive,
+      musicActive: this._musicActive,
+      radioDucking: this._radioDucking,
+      musicVol: this.settings.music,
+    };
   }
 
   getLoadedSampleCount() {
@@ -92,7 +109,7 @@ export class AudioEngine {
           // Silent fallback to procedural Web Audio
         });
     }
-    this._radioManifestPromise = fetch('./assets/audio/radio/manifest.json?v=25')
+    this._radioManifestPromise = fetch('./assets/audio/radio/manifest.json?v=26')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         this.radioManifest = data && typeof data === 'object' ? data : { voices: {} };
@@ -149,6 +166,7 @@ export class AudioEngine {
       const master = this.settings.muted ? 0 : this.settings.master;
       this.masterGain.gain.setTargetAtTime(master, now, 0.04);
       this.sfxGain.gain.setTargetAtTime(this.settings.sfx, now, 0.04);
+      this.musicGain?.gain.setTargetAtTime(this.settings.music ?? 0.7, now, 0.04);
       this.ambientGain.gain.setTargetAtTime(this.settings.ambient, now, 0.04);
     } catch {
       // Ignore audio errors
@@ -163,10 +181,15 @@ export class AudioEngine {
         this.ctx = new AC();
         this.masterGain = this.ctx.createGain();
         this.sfxGain = this.ctx.createGain();
+        this.musicGain = this.ctx.createGain();
         this.ambientGain = this.ctx.createGain();
+        this.radioDuckGain = this.ctx.createGain();
+        this.radioDuckGain.gain.value = 1.0;
 
         this.sfxGain.connect(this.masterGain);
-        this.ambientGain.connect(this.masterGain);
+        this.musicGain.connect(this.radioDuckGain);
+        this.ambientGain.connect(this.radioDuckGain);
+        this.radioDuckGain.connect(this.masterGain);
         this.masterGain.connect(this.ctx.destination);
         this.applyGainNodes();
       }
@@ -417,9 +440,13 @@ export class AudioEngine {
     this._hbTimer = 0.25;
     this._breathTimer = 0.5;
     this._musicPulseTimer = 0.8;
+    this._musicActive = false;
     try {
       if (this._musicGain && this.ctx) {
-        this._musicGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.12);
+        this._musicGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.14);
+      }
+      if (this._padGain && this.ctx) {
+        this._padGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.18);
       }
       if (this._heliGain && this.ctx) {
         this._heliGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.12);
@@ -428,6 +455,157 @@ export class AudioEngine {
         this.turbineGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.12);
       }
       this.stopRadioDialogue();
+    } catch {
+      // Ignore
+    }
+  }
+
+  _setRadioDuck(ducked) {
+    this._radioDucking = Boolean(ducked);
+    try {
+      if (!this.ctx || !this.radioDuckGain) return;
+      const now = this.ctx.currentTime;
+      this.radioDuckGain.gain.setTargetAtTime(ducked ? 0.32 : 1.0, now, ducked ? 0.14 : 0.35);
+    } catch {
+      // Ignore
+    }
+  }
+
+  playMenuHover() {
+    try {
+      if (!this.ctx || this.ctx.state !== 'running' || !this._ready('menu_hover', 65)) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(560, now);
+      osc.frequency.exponentialRampToValueAtTime(470, now + 0.018);
+      g.gain.setValueAtTime(0.0005, now);
+      g.gain.linearRampToValueAtTime(0.028, now + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + 0.02);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.024);
+    } catch {
+      // Ignore
+    }
+  }
+
+  playMenuClick() {
+    try {
+      if (!this.ensure() || !this._ready('menu_click', 45)) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(410, now);
+      osc.frequency.exponentialRampToValueAtTime(205, now + 0.042);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.065, now + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + 0.048);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.052);
+      this._noiseBurst({ dur: 0.014, freq: 1900, q: 2.2, gain: 0.025, type: 'bandpass', bus: this.sfxGain });
+    } catch {
+      // Ignore
+    }
+  }
+
+  // Dark stormy ambience for the Start Menu (wind, hull waves, deep drone & creaks)
+  updateMenuAmbience(dt, active = false) {
+    this._menuAmbienceActive = Boolean(active);
+    try {
+      if (!active || !this.ctx || this.ctx.state !== 'running') {
+        if (this._menuGain && this.ctx) {
+          this._menuGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.35);
+        }
+        return;
+      }
+      const now = this.ctx.currentTime;
+      if (!this._menuGain) {
+        const mg = this.ctx.createGain();
+        mg.gain.setValueAtTime(0.0, now);
+        mg.connect(this.ambientGain);
+        this._menuGain = mg;
+
+        const nLen = this.ctx.sampleRate * 3;
+        const nBuf = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
+        const nData = nBuf.getChannelData(0);
+        for (let i = 0; i < nLen; i++) nData[i] = Math.random() * 2 - 1;
+
+        // Distant arctic wind
+        const windSrc = this.ctx.createBufferSource();
+        windSrc.buffer = nBuf;
+        windSrc.loop = true;
+        const windBp = this.ctx.createBiquadFilter();
+        windBp.type = 'bandpass';
+        windBp.frequency.setValueAtTime(360, now);
+        windBp.Q.setValueAtTime(2.6, now);
+        const windLfo = this.ctx.createOscillator();
+        const windLfoGain = this.ctx.createGain();
+        windLfo.type = 'sine';
+        windLfo.frequency.setValueAtTime(0.11, now);
+        windLfoGain.gain.setValueAtTime(110, now);
+        windLfo.connect(windLfoGain);
+        windLfoGain.connect(windBp.frequency);
+        const windOut = this.ctx.createGain();
+        windOut.gain.setValueAtTime(0.085, now);
+        windSrc.connect(windBp);
+        windBp.connect(windOut);
+        windOut.connect(mg);
+        windSrc.start();
+        windLfo.start();
+
+        // Ocean waves slapping the steel hull
+        const waveSrc = this.ctx.createBufferSource();
+        waveSrc.buffer = nBuf;
+        waveSrc.loop = true;
+        const waveLp = this.ctx.createBiquadFilter();
+        waveLp.type = 'lowpass';
+        waveLp.frequency.setValueAtTime(220, now);
+        const waveOut = this.ctx.createGain();
+        waveOut.gain.setValueAtTime(0.075, now);
+        const waveLfo = this.ctx.createOscillator();
+        const waveLfoGain = this.ctx.createGain();
+        waveLfo.type = 'sine';
+        waveLfo.frequency.setValueAtTime(0.13, now);
+        waveLfoGain.gain.setValueAtTime(0.035, now);
+        waveLfo.connect(waveLfoGain);
+        waveLfoGain.connect(waveOut.gain);
+        waveSrc.connect(waveLp);
+        waveLp.connect(waveOut);
+        waveOut.connect(mg);
+        waveSrc.start();
+        waveLfo.start();
+
+        // Low atmospheric hull drone (D1 + A1)
+        const d1 = this.ctx.createOscillator();
+        const d2 = this.ctx.createOscillator();
+        const dLp = this.ctx.createBiquadFilter();
+        const dOut = this.ctx.createGain();
+        d1.type = 'sine';
+        d2.type = 'triangle';
+        d1.frequency.setValueAtTime(36.71, now);
+        d2.frequency.setValueAtTime(55.0, now);
+        dLp.type = 'lowpass';
+        dLp.frequency.setValueAtTime(115, now);
+        dOut.gain.setValueAtTime(0.05, now);
+        d1.connect(dLp);
+        d2.connect(dLp);
+        dLp.connect(dOut);
+        dOut.connect(mg);
+        d1.start();
+        d2.start();
+      }
+      this._menuGain.gain.setTargetAtTime(1.0, now, 0.55);
+      this._menuCreakTimer = (this._menuCreakTimer ?? 6.5) - dt;
+      if (this._menuCreakTimer <= 0) {
+        this._menuCreakTimer = 6.5 + Math.random() * 5.0;
+        this._thump({ f0: 58, f1: 28, dur: 0.72, gain: 0.055, type: 'triangle', bus: this._menuGain });
+      }
     } catch {
       // Ignore
     }
@@ -490,48 +668,116 @@ export class AudioEngine {
     }
   }
 
-  // Discrete continuous procedural tension music (accelerates in chase / Boss fight)
+  // Dynamic procedural survival-horror soundtrack (drones, minor pads/metallic strings & threat pulse)
   updateTensionMusic(dt, threatLevel = 0, active = false) {
+    this._musicActive = Boolean(active);
     try {
       if (!active || !this.ctx || this.ctx.state !== 'running') {
         if (this._musicGain && this.ctx) {
-          this._musicGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.2);
+          this._musicGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.22);
+        }
+        if (this._padGain && this.ctx) {
+          this._padGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.25);
         }
         return;
       }
       const now = this.ctx.currentTime;
+      const targetBus = this.musicGain || this.ambientGain;
       if (!this._musicDrone) {
+        // Layer 1: Deep D-minor sub-drone
         const osc1 = this.ctx.createOscillator();
         const osc2 = this.ctx.createOscillator();
         const lp = this.ctx.createBiquadFilter();
         const g = this.ctx.createGain();
         osc1.type = 'sawtooth';
         osc2.type = 'triangle';
-        osc1.frequency.setValueAtTime(46.25, now); // low F#
-        osc2.frequency.setValueAtTime(65.41, now); // dissonant minor third/tritone drift
+        osc1.frequency.setValueAtTime(36.71, now); // D1
+        osc2.frequency.setValueAtTime(55.0, now); // A1
         lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(160, now);
+        lp.frequency.setValueAtTime(140, now);
         g.gain.setValueAtTime(0.0, now);
         osc1.connect(lp);
         osc2.connect(lp);
         lp.connect(g);
-        g.connect(this.ambientGain);
+        g.connect(targetBus);
         osc1.start();
         osc2.start();
         this._musicDrone = osc1;
         this._musicDrone2 = osc2;
         this._musicFilter = lp;
         this._musicGain = g;
-      }
-      const lvl = Math.max(0, Math.min(1, threatLevel));
-      this._musicGain.gain.setTargetAtTime(0.025 + lvl * 0.055, now, 0.4);
-      this._musicFilter.frequency.setTargetAtTime(135 + lvl * 210, now, 0.35);
 
-      if (lvl > 0.25) {
+        // Layer 2: Tense minor / metallic string pad with chord progression
+        const p1 = this.ctx.createOscillator();
+        const p2 = this.ctx.createOscillator();
+        const pFilter = this.ctx.createBiquadFilter();
+        const pg = this.ctx.createGain();
+        p1.type = 'sawtooth';
+        p2.type = 'triangle';
+        p1.frequency.setValueAtTime(146.83, now); // D3
+        p2.frequency.setValueAtTime(174.61, now); // F3
+        p2.detune.setValueAtTime(6, now);
+        pFilter.type = 'lowpass';
+        pFilter.frequency.setValueAtTime(480, now);
+        pFilter.Q.setValueAtTime(2.4, now);
+        pg.gain.setValueAtTime(0.0, now);
+        p1.connect(pFilter);
+        p2.connect(pFilter);
+        pFilter.connect(pg);
+        pg.connect(targetBus);
+        p1.start();
+        p2.start();
+        this._padOsc1 = p1;
+        this._padOsc2 = p2;
+        this._padFilter = pFilter;
+        this._padGain = pg;
+        this._padChordIdx = 0;
+        this._padTimer = 7.5;
+      }
+
+      const lvl = Math.max(0, Math.min(1, threatLevel));
+      this._musicGain.gain.setTargetAtTime(0.045 + lvl * 0.065, now, 0.45);
+      this._musicFilter.frequency.setTargetAtTime(125 + lvl * 255, now, 0.4);
+
+      this._padTimer = (this._padTimer ?? 7.5) - dt;
+      if (this._padTimer <= 0) {
+        const calmChords = [
+          [146.83, 174.61], // Dm
+          [146.83, 220.0], // D5
+          [130.81, 155.56], // Cm
+          [116.54, 146.83], // Bb maj/m dark
+        ];
+        const tenseChords = [
+          [146.83, 155.56], // minor 2nd tension
+          [146.83, 207.65], // tritone
+          [164.81, 174.61], // E/F dissonance
+        ];
+        const pool = lvl >= 0.35 ? tenseChords : calmChords;
+        this._padChordIdx = ((this._padChordIdx || 0) + 1) % pool.length;
+        const [f1, f2] = pool[this._padChordIdx];
+        this._padOsc1.frequency.setTargetAtTime(f1, now, 1.4);
+        this._padOsc2.frequency.setTargetAtTime(f2, now, 1.6);
+        this._padTimer = lvl >= 0.35 ? 4.2 + Math.random() * 2.0 : 7.5 + Math.random() * 3.0;
+      }
+      const padTarget = lvl >= 0.35 ? 0.04 + lvl * 0.042 : 0.022 + lvl * 0.02;
+      this._padGain.gain.setTargetAtTime(padTarget, now, 0.65);
+      this._padFilter.frequency.setTargetAtTime(420 + lvl * 730, now, 0.5);
+
+      // Layer 3: Slow sub-bass pulse when calm, accelerating heartbeat pulse during chase/boss
+      if (lvl < 0.2) {
+        this._musicPulseTimer = (this._musicPulseTimer ?? 3.8) - dt;
+        if (this._musicPulseTimer <= 0) {
+          this._musicPulseTimer = 3.8;
+          this._thump({ f0: 58, f1: 30, dur: 0.28, gain: 0.032, type: 'sine', bus: targetBus });
+        }
+      } else {
         this._musicPulseTimer = (this._musicPulseTimer ?? 0.6) - dt;
         if (this._musicPulseTimer <= 0) {
-          this._musicPulseTimer = Math.max(0.36, 1.05 - lvl * 0.55);
-          this._thump({ f0: 74, f1: 36, dur: 0.16, gain: 0.04 + lvl * 0.055, type: 'sine', bus: this.ambientGain });
+          this._musicPulseTimer = Math.max(0.36, 0.96 - lvl * 0.56);
+          this._thump({ f0: 74, f1: 34, dur: 0.16, gain: 0.05 + lvl * 0.075, type: 'sine', bus: targetBus });
+          if (lvl > 0.55) {
+            this._noiseBurst({ dur: 0.14, freq: 1100 + lvl * 500, q: 4.5, gain: 0.018 * lvl, type: 'bandpass', bus: targetBus });
+          }
         }
       }
     } catch {
@@ -1233,22 +1479,22 @@ export class AudioEngine {
     if (this._radioChainIn) return this._radioChainIn;
     const hp = this.ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 340;
+    hp.frequency.value = 280;
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 2900;
-    lp.Q.value = 1.4;
+    lp.frequency.value = 3200;
+    lp.Q.value = 0.85;
     const shaper = this.ctx.createWaveShaper();
     const samples = 256;
     const curve = new Float32Array(samples);
-    const k = 18;
+    const k = 7;
     for (let i = 0; i < samples; i++) {
       const x = (i * 2) / samples - 1;
       curve[i] = ((3 + k) * x * 20 * (Math.PI / 180)) / (Math.PI + k * Math.abs(x));
     }
     shaper.curve = curve;
     const out = this.ctx.createGain();
-    out.gain.value = 0.85;
+    out.gain.value = 0.92;
     hp.connect(lp);
     lp.connect(shaper);
     shaper.connect(out);
@@ -1272,6 +1518,7 @@ export class AudioEngine {
       this._activeRadioSource = null;
       this._activeRadioStatic = null;
     }
+    this._setRadioDuck(false);
   }
 
   // Radio dialogue player reading from assets/audio/radio/<id>.ogg|.mp3 with silent 404 fallback
@@ -1293,8 +1540,8 @@ export class AudioEngine {
       let decoded = this.radioBuffers.get(id) || null;
       if (!decoded) {
         const candidates = manifestEntry
-          ? [`./assets/audio/radio/${manifestEntry}?v=25`]
-          : [`./assets/audio/radio/${id}.ogg?v=25`, `./assets/audio/radio/${id}.mp3?v=25`];
+          ? [`./assets/audio/radio/${manifestEntry}?v=26`]
+          : [`./assets/audio/radio/${id}.ogg?v=26`, `./assets/audio/radio/${id}.mp3?v=26`];
         for (const url of candidates) {
           try {
             const res = await fetch(url);
@@ -1343,6 +1590,7 @@ export class AudioEngine {
 
       this._activeRadioSource = src;
       this._activeRadioStatic = sSrc;
+      this._setRadioDuck(true);
       src.onended = () => {
         if (this._activeRadioSource === src) {
           this.stopRadioDialogue();
