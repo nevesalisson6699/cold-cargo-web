@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { AudioEngine } from './audio.js?v=9';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=9';
-import { createCharacterTexturePack } from './textures.js?v=9';
+import { AudioEngine } from './audio.js?v=10';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=10';
+import { createCharacterTexturePack } from './textures.js?v=10';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=9';
-import { createEnemyManager } from './enemies.js?v=9';
+} from './puzzles.js?v=10';
+import { createEnemyManager } from './enemies.js?v=10';
 import {
   createUI,
   loadGraphicsSettings,
@@ -27,9 +27,9 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=9';
+} from './ui.js?v=10';
 
-console.log('[COLD CARGO] v16.0 — Menu, Saves & Extras 3D');
+console.log('[COLD CARGO] v16.1 — All Rigged Animated Enemies');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -937,7 +937,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v16.0',
+    version: 'v16.1',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -2907,6 +2907,7 @@ function qaTeleportTo(x, z, y = null) {
   shipMap.resolveHorizontalCollision(playerGroup.position, PLAYER_RADIUS);
   currentSector = getSectorAt(playerGroup.position.x, playerGroup.position.z, playerGroup.position.y);
   visitedSectors.add(currentSector);
+  activeInteract = computeBestInteraction(null);
   return {
     x: Number(playerGroup.position.x.toFixed(3)),
     y: Number(playerGroup.position.y.toFixed(3)),
@@ -3017,6 +3018,7 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       assetsLoaded: {
         glbProps: shipMap.getLoadedAssetsCount?.() || 0,
         enemyFbx: enemyManager.getLoadedEnemyTemplates?.() || [],
+        enemyTemplates: enemyManager.getTemplateInfo?.() || {},
       },
       extrasOpen,
       creditsOpen: ui.isCreditsOpen?.() || false,
@@ -3045,6 +3047,7 @@ Object.defineProperty(window, '__COLD_CARGO__', {
         closeExtras();
       };
       snapshot.nextExtras = () => stepExtras(1);
+      snapshot.spawnBoss = () => enemyManager.spawnBoss?.(0, 4.2, -52);
     }
     return snapshot;
   },

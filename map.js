@@ -4,8 +4,8 @@
 // Level 2 (Y=8.4): Captain's Bridge / Passadiço (Panoramic windows, Helm, Console, Distress Radio)
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { WORLD_OBJECT_SPECS } from './puzzles.js?v=9';
-import { createTexturePack } from './textures.js?v=9';
+import { WORLD_OBJECT_SPECS } from './puzzles.js?v=10';
+import { createTexturePack } from './textures.js?v=10';
 
 export const MAP_BOUNDS = { minX: -22, maxX: 22, minZ: -64, maxZ: 34 };
 export const LEVEL_HEIGHTS = [0.0, 4.2, 8.4];

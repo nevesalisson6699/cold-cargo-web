@@ -1,7 +1,7 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + Rigged PSX FBX models
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { createCharacterTexturePack } from './textures.js?v=9';
+import { createCharacterTexturePack } from './textures.js?v=10';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -122,12 +122,12 @@ export function createEnemyManager({
     depthWrite: false,
   });
 
-  // Curated PSX enemy FBX models + 512x512 PNG textures (loaded once, cached, silent procedural fallback)
-  // yawOffset aligns each model's authored front to enemy -Z forward.
+  // Curated rigged PSX enemy FBX models + 512x512 PNG textures (ALL 5 have real Mixamo skeletons)
+  // yawOffset = Math.PI aligns each model's authored +Z front to enemy -Z forward.
   const ENEMY_MODEL_SPECS = {
-    patroller: { fbx: './assets/models/enemies/Character_Monster.fbx', tex: './assets/textures/enemies/Character_Monster.png', height: 1.85, yawOffset: Math.PI / 2 },
-    runner: { fbx: './assets/models/enemies/Character_Monster_03.fbx', tex: './assets/textures/enemies/Character_Monster_03.png', height: 1.45, yawOffset: Math.PI / 2 },
-    brute: { fbx: './assets/models/enemies/Character_Monster_05.fbx', tex: './assets/textures/enemies/Character_Monster_05.png', height: 2.25, yawOffset: Math.PI / 2 },
+    patroller: { fbx: './assets/models/enemies/Character_Monster_06.fbx', tex: './assets/textures/enemies/Character_Monster_06.png', height: 1.85, yawOffset: Math.PI },
+    runner: { fbx: './assets/models/enemies/Character_Killer_09.fbx', tex: './assets/textures/enemies/Character_Killer_09.png', height: 1.58, yawOffset: Math.PI },
+    brute: { fbx: './assets/models/enemies/Character_Monster_07.fbx', tex: './assets/textures/enemies/Character_Monster_07.png', height: 2.25, yawOffset: Math.PI },
     stalker: { fbx: './assets/models/enemies/Character_Killer_01.fbx', tex: './assets/textures/enemies/Character_Killer_01.png', height: 1.85, yawOffset: Math.PI },
     boss: { fbx: './assets/models/enemies/Character_Monster_08.fbx', tex: './assets/textures/enemies/Character_Monster_08.png', height: 2.85, yawOffset: Math.PI },
   };
@@ -201,10 +201,21 @@ export function createEnemyManager({
       const dz = vScratchB.z - vScratchA.z;
       const horiz = Math.hypot(dx, dz);
       const spreadFromDown = Math.atan2(horiz, Math.max(0.001, -dy));
-      rig.armDrop = spreadFromDown > 0.6 ? 0.32 : 0.08;
+      // Lower every model out of A-pose/T-pose to a natural ~11° beside torso
+      rig.armDrop = Math.max(0.08, Math.min(0.95, spreadFromDown - 0.19));
     }
 
     return rig;
+  }
+
+  function applyIdleHorrorPose(rig) {
+    if (!rig || !rig.hasBones) return;
+    setBoneOffsets(rig.spine, -0.06, 0, 0);
+    setBoneOffsets(rig.spine1, -0.04, 0, 0);
+    setBoneOffsets(rig.leftArm, 0.18, 0, rig.armDrop);
+    setBoneOffsets(rig.rightArm, 0.18, 0, -rig.armDrop);
+    setBoneOffsets(rig.leftForeArm, 0.48, 0, 0);
+    setBoneOffsets(rig.rightForeArm, 0.48, 0, 0);
   }
 
   function setBoneOffsets(entry, pitch = 0, yaw = 0, roll = 0) {
@@ -277,7 +288,7 @@ export function createEnemyManager({
       const clonedMat = child.material.clone();
       clonedMat.emissive = new THREE.Color(0x000000);
       child.material = clonedMat;
-      child.castShadow = true;
+      child.castShadow = !child.isSkinnedMesh;
       child.receiveShadow = true;
       if (child.isSkinnedMesh) child.frustumCulled = false;
       fbxMeshes.push(child);
@@ -310,6 +321,8 @@ export function createEnemyManager({
         fm.mat.color.copy(DEAD_BODY_COLOR);
         fm.mat.emissive.setHex(0x000000);
       }
+    } else {
+      applyIdleHorrorPose(enemy.rig);
     }
   }
 
@@ -326,14 +339,14 @@ export function createEnemyManager({
       const texLoader = new THREE.TextureLoader();
 
       for (const [archetype, spec] of Object.entries(ENEMY_MODEL_SPECS)) {
-        const tex = texLoader.load(spec.tex + '?v=9');
+        const tex = texLoader.load(spec.tex + '?v=10');
         if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
         tex.flipY = true;
         tex.anisotropy = 4;
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
 
-        fetch(spec.fbx + '?v=9')
+        fetch(spec.fbx + '?v=10')
           .then((res) => {
             if (!res.ok) throw new Error('FBX HTTP ' + res.status);
             return res.arrayBuffer();
@@ -371,7 +384,7 @@ export function createEnemyManager({
                 metalness: 0.0,
                 emissive: 0x000000,
               });
-              child.castShadow = true;
+              child.castShadow = !child.isSkinnedMesh;
               child.receiveShadow = true;
               if (child.isSkinnedMesh) child.frustumCulled = false;
             });
@@ -1497,33 +1510,34 @@ export function createEnemyManager({
             );
           }
 
-          // Legs & knees
-          const legSwing = Math.sin(e.walkCycle) * (0.14 + 0.44 * speedNorm);
+          // Legs & knees (pronounced stride proportional to movement speed)
+          const legAmp = 0.22 + 0.62 * speedNorm;
+          const legSwing = Math.sin(e.walkCycle) * legAmp;
           setBoneOffsets(rig.leftUpLeg, legSwing, 0, 0);
           setBoneOffsets(rig.rightUpLeg, -legSwing, 0, 0);
-          setBoneOffsets(rig.leftLeg, -Math.max(0, Math.cos(e.walkCycle)) * (0.14 + 0.52 * speedNorm), 0, 0);
-          setBoneOffsets(rig.rightLeg, -Math.max(0, -Math.cos(e.walkCycle)) * (0.14 + 0.52 * speedNorm), 0, 0);
+          setBoneOffsets(rig.leftLeg, -Math.max(0, Math.cos(e.walkCycle)) * (0.22 + 0.72 * speedNorm), 0, 0);
+          setBoneOffsets(rig.rightLeg, -Math.max(0, -Math.cos(e.walkCycle)) * (0.22 + 0.72 * speedNorm), 0, 0);
 
-          // Spine hunch + breathing + recoil + attack lunge
-          const breath = Math.sin(timeSec * 2.4 + e.id) * 0.04;
-          const hunch = isChasing ? -0.24 : -0.06;
-          const torsoPitch = hunch + breath + flinchAmt * 0.42 - atkSin * 0.28;
-          const torsoYaw = Math.sin(e.walkCycle) * 0.1 * Math.min(1.2, 0.15 + speedNorm);
+          // Spine hunch + breathing + hip twist + recoil + attack lunge
+          const breath = Math.sin(timeSec * 2.4 + e.id) * 0.05;
+          const hunch = isChasing ? -0.28 : -0.08;
+          const torsoPitch = hunch + breath + flinchAmt * 0.45 - atkSin * 0.36;
+          const torsoYaw = Math.sin(e.walkCycle) * 0.15 * Math.min(1.2, 0.2 + speedNorm);
           setBoneOffsets(rig.spine, torsoPitch * 0.45, torsoYaw * 0.4, 0);
           setBoneOffsets(rig.spine1, torsoPitch * 0.35, torsoYaw * 0.35, 0);
           setBoneOffsets(rig.spine2, torsoPitch * 0.2, torsoYaw * 0.25, 0);
 
           // Head subtle look-around when patrolling/idle, locked forward when chasing
-          const headYaw = isChasing ? 0 : Math.sin(timeSec * 1.1 + e.id * 1.7) * 0.22;
-          setBoneOffsets(rig.head, (isChasing ? 0.12 : 0.02) + flinchAmt * 0.18, headYaw, 0);
+          const headYaw = isChasing ? 0 : Math.sin(timeSec * 1.1 + e.id * 1.7) * 0.24;
+          setBoneOffsets(rig.head, (isChasing ? 0.14 : 0.03) + flinchAmt * 0.2, headYaw, 0);
 
-          // Arms & forearms: relaxed down in patrol, raised claw reach in chase, slash in attack
+          // Arms & forearms: never A-pose! Relaxed lowered arms with clear counter-swing & attack slash
           const drop = rig.armDrop;
-          const armSwing = Math.sin(e.walkCycle) * (0.18 + 0.36 * speedNorm);
-          const chaseRaise = isChasing ? 0.62 : 0.12;
-          setBoneOffsets(rig.leftArm, chaseRaise - armSwing + atkSin * 1.05, 0, drop - atkSin * 0.28);
-          setBoneOffsets(rig.rightArm, chaseRaise + armSwing + atkSin * 0.95, 0, -drop + atkSin * 0.28);
-          const elbowBend = (isChasing ? 0.65 : 0.34) + atkSin * 0.42;
+          const armSwing = Math.sin(e.walkCycle) * (0.28 + 0.52 * speedNorm);
+          const chaseRaise = isChasing ? 0.78 : 0.2;
+          setBoneOffsets(rig.leftArm, chaseRaise - armSwing + atkSin * 1.18, 0, drop - atkSin * 0.24);
+          setBoneOffsets(rig.rightArm, chaseRaise + armSwing + atkSin * 1.08, 0, -drop + atkSin * 0.24);
+          const elbowBend = (isChasing ? 0.8 : 0.48) + atkSin * 0.48;
           setBoneOffsets(rig.leftForeArm, elbowBend, 0, 0);
           setBoneOffsets(rig.rightForeArm, elbowBend, 0, 0);
         }
@@ -1595,6 +1609,23 @@ export function createEnemyManager({
       clipCount: e.clipCount || 0,
       animPhase: Number((e.walkCycle % (Math.PI * 2)).toFixed(3)),
       fbxBobY: e.fbxRoot ? Number(e.fbxRoot.position.y.toFixed(4)) : 0,
+      sampleLegRot: e.rig?.leftUpLeg
+        ? [
+            e.rig.leftUpLeg.bone.quaternion.x,
+            e.rig.leftUpLeg.bone.quaternion.y,
+            e.rig.leftUpLeg.bone.quaternion.z,
+            e.rig.leftUpLeg.bone.quaternion.w,
+          ].map((n) => Number(n.toFixed(4)))
+        : null,
+      sampleArmRot: e.rig?.leftArm
+        ? [
+            e.rig.leftArm.bone.quaternion.x,
+            e.rig.leftArm.bone.quaternion.y,
+            e.rig.leftArm.bone.quaternion.z,
+            e.rig.leftArm.bone.quaternion.w,
+          ].map((n) => Number(n.toFixed(4)))
+        : null,
+      armDrop: e.rig ? Number(e.rig.armDrop.toFixed(3)) : 0,
       sampleBoneRot: e.rig?.leftUpLeg
         ? [
             e.rig.leftUpLeg.bone.quaternion.x,
@@ -1648,12 +1679,7 @@ export function createEnemyManager({
         if (child.isSkinnedMesh) child.frustumCulled = false;
       });
       const rig = buildRigBinding(clone);
-      if (rig?.hasBones) {
-        setBoneOffsets(rig.leftArm, 0.14, 0, rig.armDrop);
-        setBoneOffsets(rig.rightArm, 0.14, 0, -rig.armDrop);
-        setBoneOffsets(rig.leftForeArm, 0.34, 0, 0);
-        setBoneOffsets(rig.rightForeArm, 0.34, 0, 0);
-      }
+      applyIdleHorrorPose(rig);
       return { root: clone, rig, hasFbx: true };
     }
 
@@ -1693,8 +1719,10 @@ export function createEnemyManager({
       setBoneOffsets(rig.spine, -0.05 + breath, sway * 0.5, 0);
       setBoneOffsets(rig.spine1, -0.04 + breath * 0.7, sway * 0.35, 0);
       setBoneOffsets(rig.head, 0.03 + breath * 0.4, Math.sin(timeSec * 0.65) * 0.16, 0);
-      setBoneOffsets(rig.leftArm, 0.14 + breath * 0.4, 0, rig.armDrop);
-      setBoneOffsets(rig.rightArm, 0.14 + breath * 0.4, 0, -rig.armDrop);
+      setBoneOffsets(rig.leftArm, 0.18 + breath * 0.5, 0, rig.armDrop);
+      setBoneOffsets(rig.rightArm, 0.18 + breath * 0.5, 0, -rig.armDrop);
+      setBoneOffsets(rig.leftForeArm, 0.48, 0, 0);
+      setBoneOffsets(rig.rightForeArm, 0.48, 0, 0);
     } else {
       preview.root.position.y = Math.abs(Math.sin(timeSec * 1.5)) * 0.025;
     }
@@ -1715,6 +1743,18 @@ export function createEnemyManager({
     getBossSnapshot,
     getThreatLevel,
     getLoadedEnemyTemplates: () => Object.keys(enemyModelTemplates),
+    getTemplateInfo: () => {
+      const info = {};
+      for (const [k, v] of Object.entries(enemyModelTemplates)) {
+        info[k] = {
+          hasRig: Boolean(v.hasRig),
+          boneCount: v.boneCount || 0,
+          clipCount: (v.clips || []).length,
+          fbx: ENEMY_MODEL_SPECS[k]?.fbx || '',
+        };
+      }
+      return info;
+    },
     clonePreviewModel,
     animatePreviewRig,
     update,
