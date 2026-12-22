@@ -3,23 +3,23 @@
 const AUDIO_STORAGE_KEY = 'cold_cargo_audio_v1';
 
 const SAMPLE_PATHS = {
-  pistol: './assets/audio/weapons/pistol.mp3?v=22',
-  shotgun: './assets/audio/weapons/shotgun.mp3?v=22',
-  smg: './assets/audio/weapons/smg.mp3?v=22',
-  rifle: './assets/audio/weapons/rifle.mp3?v=22',
-  reload: './assets/audio/weapons/reload.mp3?v=22',
-  empty: './assets/audio/weapons/empty.mp3?v=22',
-  knife: './assets/audio/weapons/knife.mp3?v=22',
-  bat: './assets/audio/weapons/bat.mp3?v=22',
-  zombie_attack: './assets/audio/sfx/zombie_attack.mp3?v=22',
-  zombie_hurt: './assets/audio/sfx/zombie_hurt.mp3?v=22',
-  zombie_death: './assets/audio/sfx/zombie_death.mp3?v=22',
-  zombie_growl: './assets/audio/sfx/zombie_growl.mp3?v=22',
-  zombie_scream: './assets/audio/sfx/zombie_scream.mp3?v=22',
-  zombie_crawler: './assets/audio/sfx/zombie_crawler.mp3?v=22',
-  bullet_hit: './assets/audio/sfx/bullet_hit.mp3?v=22',
-  flashlight_click: './assets/audio/sfx/flashlight_click.mp3?v=22',
-  ammo_pickup: './assets/audio/sfx/ammo_pickup.mp3?v=22',
+  pistol: './assets/audio/weapons/pistol.mp3?v=23',
+  shotgun: './assets/audio/weapons/shotgun.mp3?v=23',
+  smg: './assets/audio/weapons/smg.mp3?v=23',
+  rifle: './assets/audio/weapons/rifle.mp3?v=23',
+  reload: './assets/audio/weapons/reload.mp3?v=23',
+  empty: './assets/audio/weapons/empty.mp3?v=23',
+  knife: './assets/audio/weapons/knife.mp3?v=23',
+  bat: './assets/audio/weapons/bat.mp3?v=23',
+  zombie_attack: './assets/audio/sfx/zombie_attack.mp3?v=23',
+  zombie_hurt: './assets/audio/sfx/zombie_hurt.mp3?v=23',
+  zombie_death: './assets/audio/sfx/zombie_death.mp3?v=23',
+  zombie_growl: './assets/audio/sfx/zombie_growl.mp3?v=23',
+  zombie_scream: './assets/audio/sfx/zombie_scream.mp3?v=23',
+  zombie_crawler: './assets/audio/sfx/zombie_crawler.mp3?v=23',
+  bullet_hit: './assets/audio/sfx/bullet_hit.mp3?v=23',
+  flashlight_click: './assets/audio/sfx/flashlight_click.mp3?v=23',
+  ammo_pickup: './assets/audio/sfx/ammo_pickup.mp3?v=23',
 };
 
 const DEFAULT_AUDIO_SETTINGS = {
@@ -62,6 +62,7 @@ export class AudioEngine {
     this.buffers = new Map();
     this.radioBuffers = new Map();
     this.radioManifest = null;
+    this._radioManifestPromise = null;
     this.samplesPreloaded = false;
     this._radioChainIn = null;
     this._activeRadioSource = null;
@@ -70,6 +71,10 @@ export class AudioEngine {
 
   getLoadedSampleCount() {
     return this.buffers.size;
+  }
+
+  getRadioVoiceCount() {
+    return this.radioManifest?.voices ? Object.keys(this.radioManifest.voices).length : 0;
   }
 
   preloadSamples() {
@@ -87,13 +92,15 @@ export class AudioEngine {
           // Silent fallback to procedural Web Audio
         });
     }
-    fetch('./assets/audio/radio/manifest.json?v=22')
+    this._radioManifestPromise = fetch('./assets/audio/radio/manifest.json?v=23')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data && typeof data === 'object') this.radioManifest = data;
+        this.radioManifest = data && typeof data === 'object' ? data : { voices: {} };
+        return this.radioManifest;
       })
       .catch(() => {
         this.radioManifest = { voices: {} };
+        return this.radioManifest;
       });
   }
 
@@ -1268,23 +1275,26 @@ export class AudioEngine {
   }
 
   // Radio dialogue player reading from assets/audio/radio/<id>.ogg|.mp3 with silent 404 fallback
-  async playRadioDialogue(id, { forceFetch = false } = {}) {
+  async playRadioDialogue(id, { forceFetch = false, radioEffect = true } = {}) {
     try {
       if (!this.ensure() || !id) return false;
       this.stopRadioDialogue();
-      this.playRadioSquelch(true);
+      if (!this.radioManifest && this._radioManifestPromise) {
+        await this._radioManifestPromise;
+      }
+      if (radioEffect) this.playRadioSquelch(true);
 
       const manifestEntry = this.radioManifest?.voices?.[id];
       if (!manifestEntry && !forceFetch) {
-        this.playRadioStatic(0.45);
+        if (radioEffect) this.playRadioStatic(0.45);
         return false;
       }
 
       let decoded = this.radioBuffers.get(id) || null;
       if (!decoded) {
         const candidates = manifestEntry
-          ? [`./assets/audio/radio/${manifestEntry}`]
-          : [`./assets/audio/radio/${id}.ogg`, `./assets/audio/radio/${id}.mp3`];
+          ? [`./assets/audio/radio/${manifestEntry}?v=23`]
+          : [`./assets/audio/radio/${id}.ogg?v=23`, `./assets/audio/radio/${id}.mp3?v=23`];
         for (const url of candidates) {
           try {
             const res = await fetch(url);
@@ -1299,42 +1309,47 @@ export class AudioEngine {
         }
       }
       if (!decoded) {
-        this.playRadioStatic(0.45);
+        if (radioEffect) this.playRadioStatic(0.45);
         return false;
       }
 
-      const chain = this._createRadioChain();
       const src = this.ctx.createBufferSource();
       src.buffer = decoded;
-      src.connect(chain);
-
-      // Subtle background radio static bed during voice transmission
-      const sLen = Math.max(64, Math.floor(this.ctx.sampleRate * Math.min(decoded.duration + 0.2, 8)));
-      const sBuf = this.ctx.createBuffer(1, sLen, this.ctx.sampleRate);
-      const sData = sBuf.getChannelData(0);
-      for (let i = 0; i < sLen; i++) sData[i] = (Math.random() * 2 - 1) * 0.25;
-      const sSrc = this.ctx.createBufferSource();
-      sSrc.buffer = sBuf;
-      sSrc.loop = true;
-      const sBp = this.ctx.createBiquadFilter();
-      sBp.type = 'bandpass';
-      sBp.frequency.value = 1750;
-      sBp.Q.value = 2.0;
-      const sGain = this.ctx.createGain();
-      sGain.gain.value = 0.045;
-      sSrc.connect(sBp);
-      sBp.connect(sGain);
-      sGain.connect(this.sfxGain);
+      let sSrc = null;
+      if (radioEffect) {
+        src.connect(this._createRadioChain());
+        const sLen = Math.max(64, Math.floor(this.ctx.sampleRate * Math.min(decoded.duration + 0.2, 8)));
+        const sBuf = this.ctx.createBuffer(1, sLen, this.ctx.sampleRate);
+        const sData = sBuf.getChannelData(0);
+        for (let i = 0; i < sLen; i++) sData[i] = (Math.random() * 2 - 1) * 0.25;
+        sSrc = this.ctx.createBufferSource();
+        sSrc.buffer = sBuf;
+        sSrc.loop = true;
+        const sBp = this.ctx.createBiquadFilter();
+        sBp.type = 'bandpass';
+        sBp.frequency.value = 1750;
+        sBp.Q.value = 2.0;
+        const sGain = this.ctx.createGain();
+        sGain.gain.value = 0.045;
+        sSrc.connect(sBp);
+        sBp.connect(sGain);
+        sGain.connect(this.sfxGain);
+      } else {
+        const directGain = this.ctx.createGain();
+        directGain.gain.value = 0.85;
+        src.connect(directGain);
+        directGain.connect(this.sfxGain);
+      }
 
       this._activeRadioSource = src;
       this._activeRadioStatic = sSrc;
       src.onended = () => {
         if (this._activeRadioSource === src) {
           this.stopRadioDialogue();
-          this.playRadioSquelch(false);
+          if (radioEffect) this.playRadioSquelch(false);
         }
       };
-      sSrc.start(this.ctx.currentTime);
+      if (sSrc) sSrc.start(this.ctx.currentTime);
       src.start(this.ctx.currentTime);
       return true;
     } catch {

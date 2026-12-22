@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=22';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=22';
-import { createCharacterTexturePack } from './textures.js?v=22';
+import { AudioEngine } from './audio.js?v=23';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=23';
+import { createCharacterTexturePack } from './textures.js?v=23';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=22';
-import { createEnemyManager } from './enemies.js?v=22';
-import { createGamepadManager } from './gamepad.js?v=22';
+} from './puzzles.js?v=23';
+import { createEnemyManager } from './enemies.js?v=23';
+import { createGamepadManager } from './gamepad.js?v=23';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=22';
+} from './ui.js?v=23';
 
-const APP_VERSION = '17.3';
-const APP_BUILD = 22;
-console.log('[COLD CARGO] v17.3 — Sons reais de armas/zumbis e sistema de radio');
+const APP_VERSION = '17.4';
+const APP_BUILD = 23;
+console.log('[COLD CARGO] v17.4 — Vozes PT-BR no radio');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -1016,7 +1016,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=22`,
+        `${path}?v=23`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -1030,7 +1030,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=22')
+    fetch('./assets/models/manifest.json?v=23')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1339,6 +1339,7 @@ const reactedIds = new Set();
 function reactOnce(id, text, ms = 3600) {
   if (reactedIds.has(id) || radioIntroActive) return;
   reactedIds.add(id);
+  audio.playRadioDialogue?.(id, { radioEffect: false });
   ui.showStorySubtitle(text, ms);
 }
 
@@ -1629,7 +1630,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v17.3',
+    version: 'v17.4',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -3070,6 +3071,7 @@ function triggerInteract() {
     audio.playGeneratorStart();
     audio.playSystemBeep();
     ui.showFeedback('ENERGIA RESTAURADA!', 'pickup', 2000);
+    audio.playRadioDialogue?.('system_offline');
     ui.showStorySubtitle('SISTEMA: Contenção do Porão OFFLINE. Protocolo de limpeza pendente.', 5000);
     autoSaveMilestone();
     return;
@@ -4192,6 +4194,7 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       flashlightIntensity: flashlight.intensity,
       flashlightVisible: flashlight.visible,
       audioSamplesLoaded: audio.getLoadedSampleCount?.() || 0,
+      radioVoicesCount: audio.getRadioVoiceCount?.() || 0,
       hasRadioDialogue: typeof audio.playRadioDialogue === 'function',
       updateToastVisible: ui.isUpdateToastVisible?.() || false,
       envZone: currentEnvZone,

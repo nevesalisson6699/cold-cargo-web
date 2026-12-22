@@ -1,3 +1,15 @@
 {
-  "voices": {}
+  "voices": {
+    "intro_1": "intro_1.mp3",
+    "intro_2": "intro_2.mp3",
+    "intro_3": "intro_3.mp3",
+    "intro_4": "intro_4.mp3",
+    "distress_call": "distress_call.mp3",
+    "heli_clear": "heli_clear.mp3",
+    "system_offline": "system_offline.mp3",
+    "enter_b": "enter_b.mp3",
+    "enter_c": "enter_c.mp3",
+    "enter_d": "enter_d.mp3",
+    "low_ammo": "low_ammo.mp3"
+  }
 }
