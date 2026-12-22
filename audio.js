@@ -3,23 +3,23 @@
 const AUDIO_STORAGE_KEY = 'cold_cargo_audio_v1';
 
 const SAMPLE_PATHS = {
-  pistol: './assets/audio/weapons/pistol.mp3?v=26',
-  shotgun: './assets/audio/weapons/shotgun.mp3?v=26',
-  smg: './assets/audio/weapons/smg.mp3?v=26',
-  rifle: './assets/audio/weapons/rifle.mp3?v=26',
-  reload: './assets/audio/weapons/reload.mp3?v=26',
-  empty: './assets/audio/weapons/empty.mp3?v=26',
-  knife: './assets/audio/weapons/knife.mp3?v=26',
-  bat: './assets/audio/weapons/bat.mp3?v=26',
-  zombie_attack: './assets/audio/sfx/zombie_attack.mp3?v=26',
-  zombie_hurt: './assets/audio/sfx/zombie_hurt.mp3?v=26',
-  zombie_death: './assets/audio/sfx/zombie_death.mp3?v=26',
-  zombie_growl: './assets/audio/sfx/zombie_growl.mp3?v=26',
-  zombie_scream: './assets/audio/sfx/zombie_scream.mp3?v=26',
-  zombie_crawler: './assets/audio/sfx/zombie_crawler.mp3?v=26',
-  bullet_hit: './assets/audio/sfx/bullet_hit.mp3?v=26',
-  flashlight_click: './assets/audio/sfx/flashlight_click.mp3?v=26',
-  ammo_pickup: './assets/audio/sfx/ammo_pickup.mp3?v=26',
+  pistol: './assets/audio/weapons/pistol.mp3?v=27',
+  shotgun: './assets/audio/weapons/shotgun.mp3?v=27',
+  smg: './assets/audio/weapons/smg.mp3?v=27',
+  rifle: './assets/audio/weapons/rifle.mp3?v=27',
+  reload: './assets/audio/weapons/reload.mp3?v=27',
+  empty: './assets/audio/weapons/empty.mp3?v=27',
+  knife: './assets/audio/weapons/knife.mp3?v=27',
+  bat: './assets/audio/weapons/bat.mp3?v=27',
+  zombie_attack: './assets/audio/sfx/zombie_attack.mp3?v=27',
+  zombie_hurt: './assets/audio/sfx/zombie_hurt.mp3?v=27',
+  zombie_death: './assets/audio/sfx/zombie_death.mp3?v=27',
+  zombie_growl: './assets/audio/sfx/zombie_growl.mp3?v=27',
+  zombie_scream: './assets/audio/sfx/zombie_scream.mp3?v=27',
+  zombie_crawler: './assets/audio/sfx/zombie_crawler.mp3?v=27',
+  bullet_hit: './assets/audio/sfx/bullet_hit.mp3?v=27',
+  flashlight_click: './assets/audio/sfx/flashlight_click.mp3?v=27',
+  ammo_pickup: './assets/audio/sfx/ammo_pickup.mp3?v=27',
 };
 
 const DEFAULT_AUDIO_SETTINGS = {
@@ -109,7 +109,7 @@ export class AudioEngine {
           // Silent fallback to procedural Web Audio
         });
     }
-    this._radioManifestPromise = fetch('./assets/audio/radio/manifest.json?v=26')
+    this._radioManifestPromise = fetch('./assets/audio/radio/manifest.json?v=27')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         this.radioManifest = data && typeof data === 'object' ? data : { voices: {} };
@@ -1540,8 +1540,8 @@ export class AudioEngine {
       let decoded = this.radioBuffers.get(id) || null;
       if (!decoded) {
         const candidates = manifestEntry
-          ? [`./assets/audio/radio/${manifestEntry}?v=26`]
-          : [`./assets/audio/radio/${id}.ogg?v=26`, `./assets/audio/radio/${id}.mp3?v=26`];
+          ? [`./assets/audio/radio/${manifestEntry}?v=27`]
+          : [`./assets/audio/radio/${id}.ogg?v=27`, `./assets/audio/radio/${id}.mp3?v=27`];
         for (const url of candidates) {
           try {
             const res = await fetch(url);
@@ -1602,6 +1602,47 @@ export class AudioEngine {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  playBossBreach() {
+    try {
+      if (!this.ensure()) return;
+      this._thump({ f0: 110, f1: 26, dur: 0.55, gain: 0.42, type: 'sawtooth', bus: this.sfxGain });
+      this._noiseBurst({ dur: 0.48, freq: 680, q: 1.1, gain: 0.34, type: 'bandpass', bus: this.sfxGain });
+      this._noiseBurst({ dur: 0.32, freq: 1850, q: 2.0, gain: 0.22, type: 'highpass', bus: this._echoBus(true) });
+    } catch {
+      // Ignore
+    }
+  }
+
+  playBossRoar() {
+    try {
+      if (!this.ensure()) return;
+      this.playSample('zombie_scream', { gain: 0.55, rate: 0.58, jitter: 0.03, bus: this.sfxGain });
+      const now = this.ctx.currentTime;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(480, now);
+      lp.frequency.exponentialRampToValueAtTime(190, now + 1.25);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.32, now + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+      lp.connect(g);
+      g.connect(this.sfxGain);
+      for (const [f0, f1, type] of [[92, 52, 'sawtooth'], [138, 74, 'triangle']]) {
+        const osc = this.ctx.createOscillator();
+        osc.type = type;
+        osc.frequency.setValueAtTime(f0, now);
+        osc.frequency.exponentialRampToValueAtTime(f1, now + 1.22);
+        osc.connect(lp);
+        osc.start(now);
+        osc.stop(now + 1.28);
+      }
+      this._noiseBurst({ dur: 1.1, freq: 360, q: 1.8, gain: 0.24, type: 'bandpass', bus: this.sfxGain });
+    } catch {
+      // Ignore
     }
   }
 

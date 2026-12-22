@@ -4,8 +4,8 @@
 // Level 2 (Y=8.4): Captain's Bridge / Passadiço (Panoramic windows, Helm, Console, Distress Radio)
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { WORLD_OBJECT_SPECS } from './puzzles.js?v=26';
-import { createTexturePack } from './textures.js?v=26';
+import { WORLD_OBJECT_SPECS } from './puzzles.js?v=27';
+import { createTexturePack } from './textures.js?v=27';
 
 export const MAP_BOUNDS = { minX: -22, maxX: 22, minZ: -64, maxZ: 34 };
 export const LEVEL_HEIGHTS = [0.0, 4.2, 8.4];
@@ -1263,9 +1263,158 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   // Bow Boss Arena / Helipad (x: -20..20, z: -64..-38, Y = 4.2)
   addProp(
     new THREE.RingGeometry(5.6, 6.2, 28),
-    new THREE.MeshBasicMaterial({ color: 0xf0b429, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }),
+    new THREE.MeshBasicMaterial({ color: 0xf0b429, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
     0, Y1 + 0.04, -50, -Math.PI / 2
   );
+  // Glowing Helipad "H" markings
+  const helipadHMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.92, side: THREE.DoubleSide });
+  addProp(new THREE.PlaneGeometry(0.65, 4.8), helipadHMat, -1.75, Y1 + 0.045, -50, -Math.PI / 2);
+  addProp(new THREE.PlaneGeometry(0.65, 4.8), helipadHMat, 1.75, Y1 + 0.045, -50, -Math.PI / 2);
+  addProp(new THREE.PlaneGeometry(3.5, 0.65), helipadHMat, 0, Y1 + 0.045, -50, -Math.PI / 2);
+
+  // 8 perimeter runway strobes (emissive only, zero dynamic light cost)
+  const helipadLeds = [];
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2;
+    const lx = Math.cos(ang) * 6.65;
+    const lz = -50 + Math.sin(ang) * 6.65;
+    addProp(new THREE.CylinderGeometry(0.2, 0.24, 0.14, 8), darkMetalMat, lx, Y1 + 0.07, lz);
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    addProp(new THREE.SphereGeometry(0.14, 8, 8), ledMat, lx, Y1 + 0.2, lz);
+    helipadLeds.push({ mat: ledMat, idx: i });
+  }
+
+  // 4 raised angled deck floodlight stanchions framing the arena
+  const floodLensMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+  for (const [fx, fz] of [[-11.5, -59], [11.5, -59], [-11.5, -41], [11.5, -41]]) {
+    addProp(new THREE.BoxGeometry(0.22, 3.4, 0.22), steelMat, fx, Y1 + 1.7, fz);
+    addProp(new THREE.BoxGeometry(0.5, 0.12, 0.5), darkMetalMat, fx, Y1 + 0.06, fz);
+    const head = new THREE.Group();
+    head.position.set(fx, Y1 + 3.4, fz);
+    head.lookAt(0, Y1 + 0.5, -50);
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.42, 0.36), darkMetalMat);
+    head.add(housing);
+    const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.28), floodLensMat);
+    lens.position.z = 0.19;
+    head.add(lens);
+    scene.add(head);
+    addBoxCollider(fx, fz, 0.45, 0.45, Y1 - 0.2, Y1 + 3.6);
+  }
+
+  // Soft radial light pool disc under helicopter searchlights (zero shadow cost)
+  const poolCanvas = document.createElement('canvas');
+  poolCanvas.width = 128;
+  poolCanvas.height = 128;
+  const pCtx = poolCanvas.getContext('2d');
+  const pGrad = pCtx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  pGrad.addColorStop(0, 'rgba(220, 244, 255, 0.95)');
+  pGrad.addColorStop(0.55, 'rgba(180, 224, 255, 0.38)');
+  pGrad.addColorStop(1, 'rgba(180, 224, 255, 0)');
+  pCtx.fillStyle = pGrad;
+  pCtx.fillRect(0, 0, 128, 128);
+  const poolTex = new THREE.CanvasTexture(poolCanvas);
+  const heliPoolMat = new THREE.MeshBasicMaterial({
+    map: poolTex,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const heliPoolMesh = new THREE.Mesh(new THREE.CircleGeometry(7.8, 28), heliPoolMat);
+  heliPoolMesh.rotation.x = -Math.PI / 2;
+  heliPoolMesh.position.set(0, Y1 + 0.055, -50);
+  scene.add(heliPoolMesh);
+
+  // Bow Cargo Breach Hatch (where the Final Boss emerges onto the helipad)
+  const bossHatchGroup = new THREE.Group();
+  bossHatchGroup.position.set(0, Y1, -60.6);
+  scene.add(bossHatchGroup);
+  const hatchInteriorMat = new THREE.MeshBasicMaterial({ color: 0x030508 });
+  addPropTo(bossHatchGroup, new THREE.BoxGeometry(5.2, 4.1, 0.35), darkMetalMat, 0, 2.05, -1.4); // rear wall
+  addPropTo(bossHatchGroup, new THREE.BoxGeometry(0.9, 4.1, 2.8), steelMat, -2.15, 2.05, 0); // left flank
+  addPropTo(bossHatchGroup, new THREE.BoxGeometry(0.9, 4.1, 2.8), steelMat, 2.15, 2.05, 0); // right flank
+  addPropTo(bossHatchGroup, new THREE.BoxGeometry(5.2, 0.6, 2.8), hazardMat, 0, 3.8, 0); // lintel
+  addPropTo(bossHatchGroup, new THREE.PlaneGeometry(3.4, 3.5), hatchInteriorMat, 0, 1.75, -1.18); // dark void
+  const hatchBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+  addPropTo(bossHatchGroup, new THREE.SphereGeometry(0.22, 8, 8), hatchBeaconMat, 0, 4.25, 1.25);
+  // Side & rear colliders leaving center opening (x: -1.7..1.7) free for Boss emergence
+  addBoxCollider(-2.2, -60.6, 0.9, 2.8, Y1 - 0.2, Y1 + 4.1);
+  addBoxCollider(2.2, -60.6, 0.9, 2.8, Y1 - 0.2, Y1 + 4.1);
+  addBoxCollider(0, -62.05, 5.2, 0.35, Y1 - 0.2, Y1 + 4.1);
+
+  const hatchDoorL = new THREE.Group();
+  hatchDoorL.position.set(-1.72, 0, 1.35);
+  const doorLMesh = new THREE.Mesh(new THREE.BoxGeometry(1.74, 3.5, 0.22), hazardMat);
+  doorLMesh.position.set(0.87, 1.75, 0);
+  hatchDoorL.add(doorLMesh);
+  bossHatchGroup.add(hatchDoorL);
+
+  const hatchDoorR = new THREE.Group();
+  hatchDoorR.position.set(1.72, 0, 1.35);
+  const doorRMesh = new THREE.Mesh(new THREE.BoxGeometry(1.74, 3.5, 0.22), hazardMat);
+  doorRMesh.position.set(-0.87, 1.75, 0);
+  hatchDoorR.add(doorRMesh);
+  bossHatchGroup.add(hatchDoorR);
+
+  let bossHatchOpen = false;
+  let bossHatchTargetRot = 0;
+
+  // Pooled breach debris & dust burst (zero allocations at trigger time)
+  const breachDebris = [];
+  const breachDebrisGeo = new THREE.BoxGeometry(0.26, 0.16, 0.2);
+  const breachDebrisMat = new THREE.MeshStandardMaterial({ color: 0x3b424a, roughness: 0.78, metalness: 0.55 });
+  for (let i = 0; i < 18; i++) {
+    const m = new THREE.Mesh(breachDebrisGeo, breachDebrisMat);
+    m.visible = false;
+    scene.add(m);
+    breachDebris.push({ mesh: m, life: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0 });
+  }
+  const breachDust = [];
+  const breachDustGeo = new THREE.SphereGeometry(0.75, 8, 8);
+  const breachDustMat = new THREE.MeshBasicMaterial({ color: 0x9aa4ad, transparent: true, opacity: 0.35, depthWrite: false });
+  for (let i = 0; i < 10; i++) {
+    const m = new THREE.Mesh(breachDustGeo, breachDustMat.clone());
+    m.visible = false;
+    scene.add(m);
+    breachDust.push({ mesh: m, mat: m.material, life: 0, maxLife: 1.4, vx: 0, vy: 0, vz: 0 });
+  }
+
+  function triggerBossBreach(open = true) {
+    const wasOpen = bossHatchOpen;
+    bossHatchOpen = Boolean(open);
+    bossHatchTargetRot = bossHatchOpen ? 2.15 : 0;
+    if (!bossHatchOpen) {
+      hatchDoorL.rotation.y = 0;
+      hatchDoorR.rotation.y = 0;
+      for (const d of breachDebris) { d.life = 0; d.mesh.visible = false; }
+      for (const p of breachDust) { p.life = 0; p.mesh.visible = false; }
+      return;
+    }
+    if (wasOpen) return;
+    for (let i = 0; i < breachDebris.length; i++) {
+      const d = breachDebris[i];
+      d.life = 1.15 + Math.random() * 0.65;
+      d.mesh.visible = true;
+      d.mesh.position.set((Math.random() - 0.5) * 2.8, Y1 + 0.8 + Math.random() * 2.4, -59.1);
+      d.vx = (Math.random() - 0.5) * 7.5;
+      d.vy = 2.8 + Math.random() * 4.5;
+      d.vz = 4.2 + Math.random() * 6.5;
+      d.rx = (Math.random() - 0.5) * 9;
+      d.ry = (Math.random() - 0.5) * 9;
+    }
+    for (let i = 0; i < breachDust.length; i++) {
+      const p = breachDust[i];
+      p.maxLife = 1.3 + Math.random() * 0.55;
+      p.life = p.maxLife;
+      p.mesh.visible = true;
+      p.mesh.position.set((Math.random() - 0.5) * 3.0, Y1 + 0.9 + Math.random() * 2.1, -59.1);
+      p.mesh.scale.setScalar(0.8);
+      p.vx = (Math.random() - 0.5) * 3.2;
+      p.vy = 0.8 + Math.random() * 1.4;
+      p.vz = 2.2 + Math.random() * 3.6;
+    }
+  }
+
   for (const [fx, fz] of [[-17, -60], [17, -60], [-17, -40], [17, -40]]) {
     addFlickerBeacon(fx, Y1 + 1.8, fz, 0xff3b30, Math.abs(fx + fz) * 0.1, 4.2, Y1);
   }
@@ -1494,14 +1643,41 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   heliRotor.add(new THREE.Mesh(new THREE.BoxGeometry(12, 0.1, 0.5), steelMat));
   heliRotor.add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 12), steelMat));
   heliGroup.add(heliRotor);
-  const heliBeam = new THREE.Mesh(new THREE.ConeGeometry(6.5, 16, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
-  heliBeam.position.set(0, -8.2, 0);
+  const heliBeamMat = new THREE.MeshBasicMaterial({
+    color: 0xd8f3ff,
+    transparent: true,
+    opacity: 0.16,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const heliBeam = new THREE.Mesh(new THREE.ConeGeometry(6.2, 16, 14, 1, true), heliBeamMat);
+  heliBeam.position.set(-1.1, -8.2, 0);
+  heliBeam.rotation.z = -0.14;
   heliGroup.add(heliBeam);
+  const heliBeam2 = new THREE.Mesh(new THREE.ConeGeometry(5.6, 16, 14, 1, true), heliBeamMat);
+  heliBeam2.position.set(1.1, -8.2, 0);
+  heliBeam2.rotation.z = 0.14;
+  heliGroup.add(heliBeam2);
   const heliStrobeMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
   const heliStrobe = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), heliStrobeMat);
   heliStrobe.position.set(0, 1.65, -8.4);
   heliGroup.add(heliStrobe);
   scene.add(heliGroup);
+
+  // Permanent scene-mounted helipad lights (toggle intensity only — zero shader recompiles!)
+  const heliSpotTarget = new THREE.Object3D();
+  heliSpotTarget.position.set(0, Y1, -50);
+  scene.add(heliSpotTarget);
+  const heliSpotLight = new THREE.SpotLight(0xdff4ff, 0, 62, Math.PI / 4.2, 0.45, 0.9);
+  heliSpotLight.position.set(0, 18, -52);
+  heliSpotLight.castShadow = false;
+  heliSpotLight.target = heliSpotTarget;
+  scene.add(heliSpotLight);
+  const arenaFillLight = new THREE.PointLight(0x9bd6ff, 0, 34, 1.25);
+  arenaFillLight.position.set(0, Y1 + 7.5, -50);
+  scene.add(arenaFillLight);
+  let heliLightsActive = false;
 
   function addPropTo(parent, geo, mat, x, y, z) {
     const m = new THREE.Mesh(geo, mat);
@@ -1510,16 +1686,35 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
   }
 
   function updateHelicopter(dt, active, progress, timeSec) {
-    heliGroup.visible = active;
-    if (!active) return;
+    heliLightsActive = Boolean(active);
+    heliGroup.visible = heliLightsActive;
+    const step = Math.min(1, Math.max(dt, 0.016) * 4.5);
+    heliSpotLight.intensity = THREE.MathUtils.lerp(heliSpotLight.intensity, heliLightsActive ? 145 : 0, step);
+    arenaFillLight.intensity = THREE.MathUtils.lerp(arenaFillLight.intensity, heliLightsActive ? 52 : 0, step);
+    heliPoolMat.opacity = THREE.MathUtils.lerp(heliPoolMat.opacity, heliLightsActive ? 0.34 : 0, step);
+    if (!heliLightsActive) return;
     const p = Math.max(0, Math.min(1, progress));
     heliGroup.position.set(
       Math.sin(timeSec * 0.6) * (1.8 - p * 1.0),
       24 - p * 9.5 + Math.sin(timeSec * 2.1) * 0.35,
       THREE.MathUtils.lerp(-130, -50, p)
     );
+    heliSpotLight.position.copy(heliGroup.position);
+    heliSpotTarget.position.set(
+      Math.sin(timeSec * 0.9) * 1.6,
+      Y1,
+      -50 + Math.cos(timeSec * 0.7) * 1.4
+    );
     heliRotor.rotation.y += dt * 22;
     heliStrobeMat.color.setHex(Math.floor(timeSec * 4) % 2 === 0 ? 0xff2a2a : 0xf8fafc);
+  }
+
+  function getArenaLightingState() {
+    return {
+      heliSpotIntensity: Number(heliSpotLight.intensity.toFixed(1)),
+      arenaFillIntensity: Number(arenaFillLight.intensity.toFixed(1)),
+      bossHatchOpen,
+    };
   }
 
   // Slanted storm rain particles
@@ -1588,6 +1783,10 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     interactables.safe.ledMat.color.setHex(0xff9f1c);
     setGeneratorVisuals(false);
     setExtractionBeacon(false);
+    triggerBossBreach(false);
+    heliSpotLight.intensity = 0;
+    arenaFillLight.intensity = 0;
+    heliPoolMat.opacity = 0;
     updateHelicopter(0, false, 0, 0);
   }
 
@@ -1604,12 +1803,48 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, isIndoors ? (generatorActive ? BASE_HEMI_IN_ON : BASE_HEMI_IN_OFF) : BASE_HEMI_OUT, Math.min(1, dt * 4));
     deckLight.intensity = THREE.MathUtils.lerp(deckLight.intensity, isIndoors ? 6 : 22, Math.min(1, dt * 4));
 
-    // Flickering beacons & industrial smoke
+    // Flickering beacons, helipad runway strobes & boss breach animation
     for (let i = 0; i < flickerBeacons.length; i++) {
       const b = flickerBeacons[i];
       const wave = 0.5 + 0.5 * Math.sin(timeSec * b.rate + b.phase);
       const jitter = Math.sin(timeSec * 19.3 + b.phase * 3.7) > 0.88 ? 0.25 : 1.0;
       b.mat.color.lerpColors(b.dim, b.base, wave * jitter);
+    }
+    for (let i = 0; i < helipadLeds.length; i++) {
+      const led = helipadLeds[i];
+      if (heliLightsActive) {
+        const chase = Math.floor(timeSec * 8) % 8 === led.idx;
+        led.mat.color.setHex(chase ? 0xffffff : 0xfbbf24);
+      } else {
+        const pulse = Math.sin(timeSec * 2.2 + led.idx * 0.8) > 0.2;
+        led.mat.color.setHex(pulse ? 0xf59e0b : 0x5c3c0e);
+      }
+    }
+    hatchDoorL.rotation.y = THREE.MathUtils.lerp(hatchDoorL.rotation.y, bossHatchTargetRot, Math.min(1, dt * 7.5));
+    hatchDoorR.rotation.y = THREE.MathUtils.lerp(hatchDoorR.rotation.y, -bossHatchTargetRot, Math.min(1, dt * 7.5));
+    for (let i = 0; i < breachDebris.length; i++) {
+      const d = breachDebris[i];
+      if (d.life <= 0) continue;
+      d.life -= dt;
+      if (d.life <= 0) { d.mesh.visible = false; continue; }
+      d.vy -= 14.5 * dt;
+      d.mesh.position.x += d.vx * dt;
+      d.mesh.position.y = Math.max(Y1 + 0.1, d.mesh.position.y + d.vy * dt);
+      d.mesh.position.z += d.vz * dt;
+      d.mesh.rotation.x += d.rx * dt;
+      d.mesh.rotation.y += d.ry * dt;
+    }
+    for (let i = 0; i < breachDust.length; i++) {
+      const p = breachDust[i];
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      if (p.life <= 0) { p.mesh.visible = false; continue; }
+      const frac = 1 - p.life / p.maxLife;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.scale.setScalar(0.8 + frac * 2.8);
+      p.mat.opacity = (1 - frac) * 0.36;
     }
     for (let i = 0; i < smokePuffs.length; i++) {
       const s = smokePuffs[i];
@@ -1972,6 +2207,8 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAn
     resetDoorsAndVisuals,
     update,
     updateHelicopter,
+    triggerBossBreach,
+    getArenaLightingState,
     getLoadedAssetsCount: () => loadedGlbPropsCount,
     drawMinimap,
     drawRadar,

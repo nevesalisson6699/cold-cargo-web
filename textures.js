@@ -52,46 +52,63 @@ export function createTexturePack(THREE, maxAnisotropy = 4) {
     rgh.ctx.fillStyle = '#c8c8c8';
     rgh.ctx.fillRect(0, 0, S, S);
 
-    // Subtle per-plate variation (4x4 steel plates)
+    // Subtle per-plate variation (4x4 steel plates) + corner grime vignette
     for (let gy = 0; gy < 4; gy++) {
       for (let gx = 0; gx < 4; gx++) {
-        const shade = (hash(gx * 7.1 + gy * 13.7) - 0.5) * 14;
+        const px = gx * 128;
+        const py = gy * 128;
+        const shade = (hash(gx * 7.1 + gy * 13.7) - 0.5) * 16;
         col.ctx.fillStyle = `rgb(${63 + shade}, ${74 + shade}, ${85 + shade})`;
-        col.ctx.fillRect(gx * 128 + 3, gy * 128 + 3, 122, 122);
+        col.ctx.fillRect(px + 3, py + 3, 122, 122);
+        const cg = col.ctx.createRadialGradient(px + 64, py + 64, 34, px + 64, py + 64, 88);
+        cg.addColorStop(0, 'rgba(10, 14, 18, 0)');
+        cg.addColorStop(1, 'rgba(10, 14, 18, 0.28)');
+        col.ctx.fillStyle = cg;
+        col.ctx.fillRect(px + 3, py + 3, 122, 122);
       }
     }
 
-    // Fine vertical grime streaks & metallic brushing
+    // Fine vertical grime streaks, rust bleeds & metallic brushing
     for (let i = 0; i < 240; i++) {
       const x = Math.floor(hash(i) * S);
       const w = 1 + Math.floor(hash(i + 7) * 5);
       const h = 40 + Math.floor(hash(i + 13) * 260);
       const y = Math.floor(hash(i + 23) * (S - h));
       const dark = hash(i + 31) > 0.35;
-      col.ctx.fillStyle = dark ? 'rgba(14, 18, 24, 0.16)' : 'rgba(135, 150, 165, 0.08)';
+      col.ctx.fillStyle = dark ? 'rgba(14, 18, 24, 0.18)' : 'rgba(135, 150, 165, 0.09)';
       col.ctx.fillRect(x, y, w, h);
-      rgh.ctx.fillStyle = dark ? 'rgba(235,235,235,0.2)' : 'rgba(120,120,120,0.16)';
+      rgh.ctx.fillStyle = dark ? 'rgba(235,235,235,0.22)' : 'rgba(116,116,116,0.18)';
       rgh.ctx.fillRect(x, y, w, h);
     }
+    for (let i = 0; i < 56; i++) {
+      const x = Math.floor(hash(i * 11.1) * S);
+      const y = [0, 128, 256, 384][i % 4] + 8;
+      const len = 18 + Math.floor(hash(i * 5.3) * 56);
+      const rg = col.ctx.createLinearGradient(0, y, 0, y + len);
+      rg.addColorStop(0, 'rgba(102, 46, 22, 0.36)');
+      rg.addColorStop(1, 'rgba(102, 46, 22, 0)');
+      col.ctx.fillStyle = rg;
+      col.ctx.fillRect(x, y, 3 + Math.floor(hash(i) * 4), len);
+      rgh.ctx.fillStyle = 'rgba(238, 238, 238, 0.55)';
+      rgh.ctx.fillRect(x, y, 4, len * 0.8);
+    }
 
-    // Fine diagonal scratches
-    col.ctx.strokeStyle = 'rgba(180, 195, 210, 0.18)';
-    bmp.ctx.strokeStyle = '#484848';
-    for (let i = 0; i < 42; i++) {
+    // Fine diagonal scratches (with bright metallic specular roughness)
+    col.ctx.strokeStyle = 'rgba(190, 206, 220, 0.22)';
+    bmp.ctx.strokeStyle = '#424242';
+    rgh.ctx.strokeStyle = '#545454';
+    for (let i = 0; i < 48; i++) {
       const sx = hash(i * 4.7) * S;
       const sy = hash(i * 9.1) * S;
       const len = 14 + hash(i * 2.3) * 34;
       const ang = (hash(i * 6.9) - 0.5) * 1.4;
-      col.ctx.lineWidth = 1;
-      col.ctx.beginPath();
-      col.ctx.moveTo(sx, sy);
-      col.ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
-      col.ctx.stroke();
-      bmp.ctx.lineWidth = 1;
-      bmp.ctx.beginPath();
-      bmp.ctx.moveTo(sx, sy);
-      bmp.ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
-      bmp.ctx.stroke();
+      for (const c of [col.ctx, bmp.ctx, rgh.ctx]) {
+        c.lineWidth = 1;
+        c.beginPath();
+        c.moveTo(sx, sy);
+        c.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+        c.stroke();
+      }
     }
 
     // Crisp beveled plate seams (4x4 grid)
@@ -190,8 +207,43 @@ export function createTexturePack(THREE, maxAnisotropy = 4) {
       col.ctx.fill();
     }
 
-    // Crisp bolted steel deck plates (2x2)
+    // Crisp bolted steel deck plates (2x2) + matte rust/dirt & seam grime
+    for (let i = 0; i < 18; i++) {
+      const dx = hash(i * 6.1) * S;
+      const dy = hash(i * 8.9) * S;
+      const dr = 14 + hash(i * 2.7) * 34;
+      const rg = col.ctx.createRadialGradient(dx, dy, 2, dx, dy, dr);
+      rg.addColorStop(0, 'rgba(84, 42, 22, 0.32)');
+      rg.addColorStop(1, 'rgba(84, 42, 22, 0)');
+      col.ctx.fillStyle = rg;
+      col.ctx.beginPath();
+      col.ctx.arc(dx, dy, dr, 0, Math.PI * 2);
+      col.ctx.fill();
+      rgh.ctx.fillStyle = 'rgba(232, 232, 232, 0.35)';
+      rgh.ctx.beginPath();
+      rgh.ctx.arc(dx, dy, dr * 0.72, 0, Math.PI * 2);
+      rgh.ctx.fill();
+    }
+    col.ctx.strokeStyle = 'rgba(175, 192, 208, 0.16)';
+    bmp.ctx.strokeStyle = '#3f3f3f';
+    rgh.ctx.strokeStyle = '#525252';
+    for (let i = 0; i < 36; i++) {
+      const sx = hash(i * 3.9 + 5) * S;
+      const sy = hash(i * 7.3 + 2) * S;
+      const len = 18 + hash(i * 1.9) * 44;
+      const ang = hash(i * 4.5) * Math.PI;
+      for (const c of [col.ctx, bmp.ctx, rgh.ctx]) {
+        c.lineWidth = 1;
+        c.beginPath();
+        c.moveTo(sx, sy);
+        c.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+        c.stroke();
+      }
+    }
     for (const pos of [0, 256]) {
+      col.ctx.fillStyle = 'rgba(10, 14, 18, 0.45)';
+      col.ctx.fillRect(pos, 0, 14, S);
+      col.ctx.fillRect(0, pos, S, 14);
       col.ctx.fillStyle = '#11161c';
       col.ctx.fillRect(pos, 0, 5, S);
       col.ctx.fillRect(0, pos, S, 5);
@@ -199,9 +251,11 @@ export function createTexturePack(THREE, maxAnisotropy = 4) {
       bmp.ctx.fillRect(pos, 0, 5, S);
       bmp.ctx.fillRect(0, pos, S, 5);
       for (const [bx, by] of [[pos + 16, 16], [pos + 240, 16], [pos + 16, 240], [pos + 240, 240], [pos + 16, 272], [pos + 240, 272], [pos + 16, 496], [pos + 240, 496]]) {
-        col.ctx.fillStyle = '#627180';
+        col.ctx.fillStyle = '#181e24';
+        col.ctx.fillRect(bx - 4, by - 4, 8, 8);
+        col.ctx.fillStyle = '#6e7e8e';
         col.ctx.fillRect(bx - 3, by - 3, 6, 6);
-        bmp.ctx.fillStyle = '#f0f0f0';
+        bmp.ctx.fillStyle = '#f4f4f4';
         bmp.ctx.fillRect(bx - 3, by - 3, 6, 6);
       }
     }
@@ -226,34 +280,61 @@ export function createTexturePack(THREE, maxAnisotropy = 4) {
     rgh.ctx.fillStyle = '#b4b4b4';
     rgh.ctx.fillRect(0, 0, S, S);
 
-    // 4x4 bolted industrial plates with grated center ventilation strips
+    // 4x4 bolted industrial plates with corner grime, oil smudges & anti-slip strips
     for (let y = 0; y < S; y += 128) {
       for (let x = 0; x < S; x += 128) {
         const shade = (hash(x * 0.13 + y * 0.37) - 0.5) * 14;
         col.ctx.fillStyle = `rgb(${44 + shade}, ${52 + shade}, ${61 + shade})`;
         col.ctx.fillRect(x + 3, y + 3, 122, 122);
-        rgh.ctx.fillStyle = shade > 0 ? '#989898' : '#c8c8c8';
+        const cg = col.ctx.createRadialGradient(x + 64, y + 64, 34, x + 64, y + 64, 86);
+        cg.addColorStop(0, 'rgba(8, 12, 16, 0)');
+        cg.addColorStop(1, 'rgba(8, 12, 16, 0.3)');
+        col.ctx.fillStyle = cg;
+        col.ctx.fillRect(x + 3, y + 3, 122, 122);
+        rgh.ctx.fillStyle = shade > 0 ? '#969696' : '#c8c8c8';
         rgh.ctx.fillRect(x + 3, y + 3, 122, 122);
-        bmp.ctx.strokeStyle = '#242424';
+        bmp.ctx.strokeStyle = '#202020';
         bmp.ctx.lineWidth = 4;
         bmp.ctx.strokeRect(x + 2, y + 2, 124, 124);
 
-        // Micro anti-slip ribs
+        // Micro anti-slip ribs (deeper bump relief)
         for (let ry = y + 20; ry < y + 110; ry += 12) {
-          col.ctx.fillStyle = 'rgba(0,0,0,0.12)';
+          col.ctx.fillStyle = 'rgba(0,0,0,0.16)';
           col.ctx.fillRect(x + 18, ry, 92, 2);
-          bmp.ctx.fillStyle = '#5c5c5c';
+          col.ctx.fillStyle = 'rgba(130,148,166,0.08)';
+          col.ctx.fillRect(x + 18, ry + 2, 92, 1);
+          bmp.ctx.fillStyle = '#484848';
           bmp.ctx.fillRect(x + 18, ry, 92, 2);
+          bmp.ctx.fillStyle = '#c8c8c8';
+          bmp.ctx.fillRect(x + 18, ry + 2, 92, 1);
         }
 
         // Corner bolts
         for (const [bx, by] of [[x + 12, y + 12], [x + 116, y + 12], [x + 12, y + 116], [x + 116, y + 116]]) {
+          col.ctx.fillStyle = '#181e24';
+          col.ctx.fillRect(bx - 4, by - 4, 8, 8);
           col.ctx.fillStyle = '#6c7a88';
           col.ctx.fillRect(bx - 3, by - 3, 6, 6);
-          bmp.ctx.fillStyle = '#ececec';
+          bmp.ctx.fillStyle = '#f2f2f2';
           bmp.ctx.fillRect(bx - 3, by - 3, 6, 6);
         }
       }
+    }
+    for (let i = 0; i < 12; i++) {
+      const ox = hash(i * 5.1) * S;
+      const oy = hash(i * 9.7) * S;
+      const or = 12 + hash(i * 3.3) * 26;
+      const og = col.ctx.createRadialGradient(ox, oy, 2, ox, oy, or);
+      og.addColorStop(0, 'rgba(10, 14, 18, 0.25)');
+      og.addColorStop(1, 'rgba(10, 14, 18, 0)');
+      col.ctx.fillStyle = og;
+      col.ctx.beginPath();
+      col.ctx.arc(ox, oy, or, 0, Math.PI * 2);
+      col.ctx.fill();
+      rgh.ctx.fillStyle = 'rgba(64, 64, 64, 0.48)';
+      rgh.ctx.beginPath();
+      rgh.ctx.arc(ox, oy, or * 0.72, 0, Math.PI * 2);
+      rgh.ctx.fill();
     }
 
     return {
@@ -267,39 +348,49 @@ export function createTexturePack(THREE, maxAnisotropy = 4) {
     const S = 512;
     const col = makeCanvas(S);
     const bmp = makeCanvas(S);
+    const rgh = makeCanvas(S);
 
     col.ctx.fillStyle = '#b8bec4';
     col.ctx.fillRect(0, 0, S, S);
     bmp.ctx.fillStyle = '#808080';
     bmp.ctx.fillRect(0, 0, S, S);
+    rgh.ctx.fillStyle = '#b8b8b8';
+    rgh.ctx.fillRect(0, 0, S, S);
 
     for (let x = 0; x < S; x += 32) {
-      col.ctx.fillStyle = 'rgba(255,255,255,0.13)';
+      col.ctx.fillStyle = 'rgba(255,255,255,0.14)';
       col.ctx.fillRect(x, 0, 10, S);
-      col.ctx.fillStyle = 'rgba(0,0,0,0.24)';
+      col.ctx.fillStyle = 'rgba(0,0,0,0.26)';
       col.ctx.fillRect(x + 16, 0, 10, S);
       bmp.ctx.fillStyle = '#e0e0e0';
       bmp.ctx.fillRect(x, 0, 12, S);
       bmp.ctx.fillStyle = '#303030';
       bmp.ctx.fillRect(x + 16, 0, 12, S);
+      rgh.ctx.fillStyle = '#686868';
+      rgh.ctx.fillRect(x + 2, 0, 4, S);
     }
 
-    col.ctx.fillStyle = 'rgba(20, 24, 30, 0.38)';
+    col.ctx.fillStyle = 'rgba(18, 22, 28, 0.44)';
     col.ctx.fillRect(0, 0, S, 28);
     col.ctx.fillRect(0, S - 28, S, 28);
     col.ctx.fillRect(0, 0, 20, S);
     col.ctx.fillRect(S - 20, 0, 20, S);
 
-    for (let i = 0; i < 140; i++) {
+    for (let i = 0; i < 160; i++) {
       const rx = hash(i * 4.3) * S;
-      const ry = S - 6 - hash(i * 8.1) * 78;
-      col.ctx.fillStyle = 'rgba(72, 38, 22, 0.28)';
-      col.ctx.fillRect(rx, ry, 6 + hash(i) * 16, 4 + hash(i + 2) * 12);
+      const ry = S - 6 - hash(i * 8.1) * 86;
+      const rw = 6 + hash(i) * 16;
+      const rh = 4 + hash(i + 2) * 12;
+      col.ctx.fillStyle = 'rgba(78, 38, 20, 0.34)';
+      col.ctx.fillRect(rx, ry, rw, rh);
+      rgh.ctx.fillStyle = 'rgba(236, 236, 236, 0.65)';
+      rgh.ctx.fillRect(rx, ry, rw, rh);
     }
 
     return {
       map: finalize(col.canvas, { srgb: true }),
       bumpMap: finalize(bmp.canvas),
+      roughnessMap: finalize(rgh.canvas),
     };
   }
 
@@ -423,33 +514,51 @@ export function createTexturePack(THREE, maxAnisotropy = 4) {
     col.ctx.fillRect(0, 0, S, S);
     bmp.ctx.fillStyle = '#808080';
     bmp.ctx.fillRect(0, 0, S, S);
-    rgh.ctx.fillStyle = '#d0d0d0';
+    rgh.ctx.fillStyle = '#9e9e9e';
     rgh.ctx.fillRect(0, 0, S, S);
 
-    // Rust & damp seepage stains along lower & top edges
-    for (let i = 0; i < 150; i++) {
+    // Corner dirt buildup inside every 128x128 panel
+    for (let gy = 0; gy < 4; gy++) {
+      for (let gx = 0; gx < 4; gx++) {
+        const px = gx * 128;
+        const py = gy * 128;
+        const cg = col.ctx.createRadialGradient(px + 64, py + 64, 30, px + 64, py + 64, 88);
+        cg.addColorStop(0, 'rgba(12, 14, 16, 0)');
+        cg.addColorStop(1, 'rgba(12, 14, 16, 0.32)');
+        col.ctx.fillStyle = cg;
+        col.ctx.fillRect(px, py, 128, 128);
+      }
+    }
+
+    // Multi-tone rust & damp seepage stains along lower & top edges
+    for (let i = 0; i < 160; i++) {
       const x = Math.floor(hash(i * 3.3) * S);
       const w = 6 + Math.floor(hash(i * 5.9) * 28);
       const h = 40 + Math.floor(hash(i * 7.1) * 240);
       const fromTop = hash(i * 11.3) > 0.52;
       const y = fromTop ? 0 : S - h;
       const g = col.ctx.createLinearGradient(0, fromTop ? 0 : S, 0, fromTop ? h : S - h);
-      g.addColorStop(0, hash(i * 2.1) > 0.35 ? 'rgba(92, 44, 24, 0.58)' : 'rgba(18, 25, 28, 0.52)');
+      const tone = hash(i * 2.1);
+      g.addColorStop(0, tone > 0.55 ? 'rgba(134, 62, 26, 0.36)' : tone > 0.25 ? 'rgba(68, 28, 16, 0.55)' : 'rgba(18, 25, 28, 0.52)');
       g.addColorStop(1, 'rgba(60, 36, 24, 0)');
       col.ctx.fillStyle = g;
       col.ctx.fillRect(x, y, w, h);
+      rgh.ctx.fillStyle = 'rgba(240, 240, 240, 0.5)';
+      rgh.ctx.fillRect(x, y, w, h * 0.72);
     }
 
-    // Fine pitted flecks & paint chips
-    for (let i = 0; i < 280; i++) {
+    // Fine pitted flecks & paint chips with deeper bump relief
+    for (let i = 0; i < 320; i++) {
       const fx = hash(i * 2.7) * S;
       const fy = hash(i * 6.3) * S;
       const fw = 2 + hash(i) * 6;
       const fh = 2 + hash(i + 5) * 4;
-      col.ctx.fillStyle = hash(i + 9) > 0.5 ? 'rgba(72, 34, 20, 0.42)' : 'rgba(22, 26, 30, 0.35)';
+      col.ctx.fillStyle = hash(i + 9) > 0.45 ? 'rgba(72, 34, 20, 0.46)' : 'rgba(22, 26, 30, 0.38)';
       col.ctx.fillRect(fx, fy, fw, fh);
-      bmp.ctx.fillStyle = '#4c4c4c';
+      bmp.ctx.fillStyle = '#383838';
       bmp.ctx.fillRect(fx, fy, fw, fh);
+      rgh.ctx.fillStyle = '#f0f0f0';
+      rgh.ctx.fillRect(fx, fy, fw, fh);
     }
 
     // Crisp riveted plate seams (4x4)

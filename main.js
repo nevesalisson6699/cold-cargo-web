@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=26';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=26';
-import { createCharacterTexturePack } from './textures.js?v=26';
+import { AudioEngine } from './audio.js?v=27';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=27';
+import { createCharacterTexturePack } from './textures.js?v=27';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=26';
-import { createEnemyManager } from './enemies.js?v=26';
-import { createGamepadManager } from './gamepad.js?v=26';
+} from './puzzles.js?v=27';
+import { createEnemyManager } from './enemies.js?v=27';
+import { createGamepadManager } from './gamepad.js?v=27';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=26';
+} from './ui.js?v=27';
 
-const APP_VERSION = '17.7';
-const APP_BUILD = 26;
-console.log('[COLD CARGO] v17.7 — Audio no menu, musica dinamica e vozes expressivas');
+const APP_VERSION = '17.8';
+const APP_BUILD = 27;
+console.log('[COLD CARGO] v17.8 — Cutscene do boss no heliponto iluminado e refino de texturas');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -1016,7 +1016,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=26`,
+        `${path}?v=27`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -1030,7 +1030,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=26')
+    fetch('./assets/models/manifest.json?v=27')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1334,6 +1334,17 @@ let dodgeDirZ = -1;
 let heliActive = false;
 let heliProgress = 0;
 let bossDefeatedNotified = false;
+let bossCutsceneActive = false;
+let bossCutsceneElapsed = 0;
+let bossCutscenePlayed = false;
+let bossBreachTriggered = false;
+let bossRoar2Triggered = false;
+let bossCaptionSwitched = false;
+const BOSS_CUTSCENE_DURATION = 5.4;
+const _bossCamPos = new THREE.Vector3();
+const _bossLookAt = new THREE.Vector3();
+const _bossEndCamPos = new THREE.Vector3();
+const _bossEndLook = new THREE.Vector3();
 const reactedIds = new Set();
 
 function reactOnce(id, text, ms = 3600) {
@@ -1470,7 +1481,7 @@ const stats = {
 };
 
 function applyPlayerDamage(dmg, { useArmor = true, playSound = true } = {}) {
-  if (gameOver || missionComplete || paused || introActive || ui.isMapOpen() || !started || godMode || dodgeTimer > 0) return;
+  if (gameOver || missionComplete || paused || introActive || bossCutsceneActive || ui.isMapOpen() || !started || godMode || dodgeTimer > 0) return;
   let remaining = dmg;
   if (useArmor && armor > 0) {
     const armorAbsorb = Math.min(armor, Math.round(dmg * 0.6));
@@ -1540,7 +1551,10 @@ const ui = createUI({
   onDismissUpdate: () => {
     dismissedUpdateKey = pendingUpdateKey;
   },
-  onSkipIntro: () => finishIntro(),
+  onSkipIntro: () => {
+    if (bossCutsceneActive) finishBossCutscene();
+    else finishIntro();
+  },
   onOpenTutorial: () => openTutorialOverlay({ preIntro: false, fromPause: true }),
   onCloseTutorial: () => closeTutorialOverlay(),
   onResume: () => {
@@ -1641,7 +1655,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v17.7',
+    version: 'v17.8',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -1677,6 +1691,7 @@ function serializeGameState() {
       heliProgress: Number(heliProgress.toFixed(3)),
       delayedSpawnCount,
       bossDefeated: Boolean(bossDefeatedNotified),
+      bossCutscenePlayed: Boolean(bossCutscenePlayed),
     },
     stats: {
       timeSec: Number(stats.timeSec.toFixed(1)),
@@ -1815,6 +1830,7 @@ function loadGameFromSlot(slotId) {
   heliProgress = Number.isFinite(f.heliProgress) ? THREE.MathUtils.clamp(f.heliProgress, 0, 1) : 0;
   delayedSpawnCount = Number.isFinite(f.delayedSpawnCount) ? f.delayedSpawnCount : 0;
   bossDefeatedNotified = Boolean(f.bossDefeated);
+  bossCutscenePlayed = Boolean(f.bossCutscenePlayed);
 
   if (safeUnlocked) shipMap.interactables.safe.ledMat.color.setHex(0x38d964);
   if (fusesInstalled) shipMap.interactables.fusePanel.ledMat.color.setHex(0xf0b429);
@@ -2079,6 +2095,44 @@ function startIntro() {
   audio.playRadioStatic(0.75);
 }
 
+function startBossCutscene() {
+  bossCutsceneActive = true;
+  bossCutsceneElapsed = 0;
+  bossCutscenePlayed = true;
+  bossBreachTriggered = false;
+  bossRoar2Triggered = false;
+  bossCaptionSwitched = false;
+  extractionReady = true;
+  heliActive = true;
+  heliProgress = Math.max(heliProgress, 0.88);
+  bossDefeatedNotified = false;
+  mouseAiming = false;
+  gamepadAiming = false;
+  gamepadFireHeld = false;
+  isAiming = false;
+  leftHeld = false;
+  exitPointerLockSafe();
+  shipMap.setExtractionBeacon(true);
+  shipMap.triggerBossBreach?.(false);
+  enemyManager.spawnBoss?.(0, 4.2, -60.2, { inCutscene: true });
+  ui.showIntro('ALERTA NA PROA: ALGO ESTÁ FORÇANDO A ESCOTILHA DE CARGA...');
+  ui.setIntroFade(0.45);
+  ui.showStorySubtitle('');
+}
+
+function finishBossCutscene() {
+  if (!bossCutsceneActive) return;
+  bossCutsceneActive = false;
+  bossCutsceneElapsed = 0;
+  shipMap.triggerBossBreach?.(true);
+  enemyManager.endBossCutscene?.(0, 4.2, -50.2);
+  ui.hideIntro();
+  requestPointerLockSafe();
+  audio.playRadioDialogue?.('distress_call');
+  ui.showFeedback('ABERRAÇÃO NA PROA! DERROTE O BOSS SOB OS HOLOFOTES!', 'finish', 2800);
+  ui.showStorySubtitle('HELICÓPTERO A CAMINHO DA PROA — Derrote a Aberração da Carga!', 5200);
+}
+
 function finishIntro() {
   if (!introActive) return;
   introActive = false;
@@ -2307,6 +2361,12 @@ function resetGame() {
   heliActive = false;
   heliProgress = 0;
   bossDefeatedNotified = false;
+  bossCutsceneActive = false;
+  bossCutsceneElapsed = 0;
+  bossCutscenePlayed = false;
+  bossBreachTriggered = false;
+  bossRoar2Triggered = false;
+  bossCaptionSwitched = false;
   reactedIds.clear();
   ui.updateBossHUD?.(null);
   shipMap.updateHelicopter?.(0, false, 0, 0);
@@ -2353,7 +2413,7 @@ window.addEventListener('pointerdown', unlockAudioOnGesture, { once: true, passi
 window.addEventListener('keydown', unlockAudioOnGesture, { once: true, passive: true });
 
 function pauseGameFromGameplay() {
-  if (!started || paused || gameOver || missionComplete || introActive || ui.isTutorialOpen?.()) return;
+  if (!started || paused || gameOver || missionComplete || introActive || bossCutsceneActive || ui.isTutorialOpen?.()) return;
   paused = true;
   mouseAiming = false;
   gamepadAiming = false;
@@ -2365,7 +2425,7 @@ function pauseGameFromGameplay() {
 }
 
 function togglePause() {
-  if (!started || gameOver || missionComplete || introActive) return;
+  if (!started || gameOver || missionComplete || introActive || bossCutsceneActive) return;
   if (ui.isTutorialOpen?.()) {
     closeTutorialOverlay();
     return;
@@ -2400,6 +2460,14 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Enter' || e.code === 'Space' || e.code === 'Escape' || e.code === 'KeyH' || e.code === 'F1') {
       e.preventDefault();
       closeTutorialOverlay();
+    }
+    return;
+  }
+
+  if (bossCutsceneActive) {
+    if (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter') {
+      e.preventDefault();
+      finishBossCutscene();
     }
     return;
   }
@@ -2566,6 +2634,7 @@ document.addEventListener('pointerlockchange', () => {
       !gameOver &&
       !missionComplete &&
       !introActive &&
+      !bossCutsceneActive &&
       !extrasOpen &&
       !ui.isModalOpen() &&
       !ui.isPauseOpen()
@@ -2581,7 +2650,7 @@ window.addEventListener('contextmenu', (e) => {
 });
 
 renderer.domElement.addEventListener('mousedown', (e) => {
-  if (!started || paused || gameOver || missionComplete || introActive || ui.isModalOpen()) return;
+  if (!started || paused || gameOver || missionComplete || introActive || bossCutsceneActive || ui.isModalOpen()) return;
   audio.ensure();
   if (e.button === 0 && !pointerLocked && !isAiming) {
     requestPointerLockSafe();
@@ -3232,15 +3301,12 @@ function triggerInteract() {
     }
     extractionReady = true;
     heliActive = true;
-    heliProgress = 0.05;
+    heliProgress = 0.88;
     bossDefeatedNotified = false;
     shipMap.setExtractionBeacon(true);
     enemyManager.spawnExtractionAmbush();
-    enemyManager.spawnBoss?.(0, 4.2, -52);
     audio.playAlarm();
-    audio.playRadioDialogue?.('distress_call');
-    ui.showFeedback('SOCORRO ACIONADO! CORRA PARA A PROA!', 'finish', 2800);
-    ui.showStorySubtitle('HELICÓPTERO A CAMINHO DA PROA — Derrote a Aberração da Carga!', 5200);
+    startBossCutscene();
     autoSaveMilestone();
     return;
   }
@@ -3525,6 +3591,94 @@ function animate(now) {
       renderer.render(scene, camera);
       return;
     }
+  }
+
+  // Boss Entrance Cutscene on the spotlighted Bow Helipad (skippable via Space / Enter / ESC / Gamepad)
+  if (bossCutsceneActive) {
+    if (gp.connected && (gp.interact || gp.pause || gp.dodge)) {
+      finishBossCutscene();
+      return;
+    }
+    shipTime += dt;
+    bossCutsceneElapsed += dt;
+    const t = bossCutsceneElapsed;
+    shipMap.update(dt, shipTime, false, graphicsSettings.quality, () => audio.playThunder());
+    shipMap.updateHelicopter?.(dt, true, 0.94, shipTime);
+    audio.updateHelicopterSound?.(dt, true, 0.94);
+    audio.updateTensionMusic?.(dt, 1.0, true);
+
+    if (t >= 0.85 && !bossBreachTriggered) {
+      bossBreachTriggered = true;
+      shipMap.triggerBossBreach?.(true);
+      audio.playBossBreach?.();
+      audio.playBossRoar?.();
+      triggerShake(0.42, 0.85);
+    }
+
+    if (t < 1.3) {
+      const u = Math.min(1, t / 1.3);
+      const s = u * u * (3 - 2 * u);
+      _bossCamPos.set(THREE.MathUtils.lerp(2.4, 1.5, s), THREE.MathUtils.lerp(6.2, 5.9, s), THREE.MathUtils.lerp(-52.4, -54.2, s));
+      _bossLookAt.set(0, 5.6, -60.5);
+      ui.setIntroFade(t < 0.25 ? (0.25 - t) / 0.25 * 0.45 : 0);
+    } else if (t < 3.5) {
+      if (!bossCaptionSwitched && t >= 1.4) {
+        bossCaptionSwitched = true;
+        ui.setIntroCaption('ABERRAÇÃO DA CARGA — DERROTE A CRIATURA SOB OS HOLOFOTES!');
+      }
+      const u = Math.min(1, (t - 1.3) / 2.2);
+      const s = u * u * (3 - 2 * u);
+      const zBoss = THREE.MathUtils.lerp(-60.2, -50.2, u);
+      enemyManager.setBossCutscenePose?.(0, 4.2, zBoss, Math.PI, 'walk', dt, shipTime);
+      _bossCamPos.set(THREE.MathUtils.lerp(1.5, 0.0, s), THREE.MathUtils.lerp(5.9, 6.4, s), THREE.MathUtils.lerp(-54.2, -41.5, s));
+      _bossLookAt.set(0, 5.9, zBoss);
+      ui.setIntroFade(0);
+    } else if (t < 4.7) {
+      enemyManager.setBossCutscenePose?.(0, 4.2, -50.2, Math.PI, 'roar', dt, shipTime);
+      if (t >= 3.65 && !bossRoar2Triggered) {
+        bossRoar2Triggered = true;
+        audio.playBossRoar?.();
+        triggerShake(0.22, 0.5);
+      }
+      _bossCamPos.set(Math.sin(t * 2.2) * 0.35, 6.1, -41.8);
+      _bossLookAt.set(0, 6.3, -50.2);
+      ui.setIntroFade(0);
+    } else {
+      enemyManager.setBossCutscenePose?.(0, 4.2, -50.2, Math.PI, 'roar', dt, shipTime);
+      const u = Math.min(1, (t - 4.7) / 0.7);
+      const s = u * u * (3 - 2 * u);
+      const px = playerGroup.position.x;
+      const py = playerGroup.position.y;
+      const pz = playerGroup.position.z;
+      _bossEndCamPos.set(px + Math.sin(yaw) * 3.8, py + 2.3, pz + Math.cos(yaw) * 3.8);
+      _bossEndLook.set(px - Math.sin(yaw) * 4.0, py + 1.45, pz - Math.cos(yaw) * 4.0);
+      _bossCamPos.set(
+        THREE.MathUtils.lerp(0, _bossEndCamPos.x, s),
+        THREE.MathUtils.lerp(6.1, _bossEndCamPos.y, s),
+        THREE.MathUtils.lerp(-41.8, _bossEndCamPos.z, s)
+      );
+      _bossLookAt.set(
+        THREE.MathUtils.lerp(0, _bossEndLook.x, s),
+        THREE.MathUtils.lerp(6.3, _bossEndLook.y, s),
+        THREE.MathUtils.lerp(-50.2, _bossEndLook.z, s)
+      );
+      ui.setIntroFade(0);
+    }
+
+    if (shakeTimer > 0) {
+      shakeTimer = Math.max(0, shakeTimer - dt);
+      const amp = shakeStrength * (shakeTimer / Math.max(0.01, shakeDuration));
+      _bossCamPos.x += (Math.random() - 0.5) * amp;
+      _bossCamPos.y += (Math.random() - 0.5) * amp;
+    }
+
+    camera.position.copy(_bossCamPos);
+    camera.lookAt(_bossLookAt);
+    if (t >= BOSS_CUTSCENE_DURATION) {
+      finishBossCutscene();
+    }
+    renderer.render(scene, camera);
+    return;
   }
 
   // Brief impact hitstop on Head Crush (freeze simulation while rendering micro shake)
@@ -4370,6 +4524,8 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       walkCycle: Number(walkCycle.toFixed(3)),
       heliProgress: Number(heliProgress.toFixed(2)),
       boss: enemyManager.getBossSnapshot?.() || null,
+      bossCutsceneActive,
+      arenaLighting: shipMap.getArenaLightingState?.() || null,
       isAiming,
       state: isReloading ? 'RECARREGANDO' : isAiming ? 'MIRANDO' : 'NORMAL',
       reloadProgress: Number(reloadProgress.toFixed(3)),
@@ -4466,6 +4622,8 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       };
       snapshot.nextExtras = () => stepExtras(1);
       snapshot.spawnBoss = () => enemyManager.spawnBoss?.(0, 4.2, -52);
+      snapshot.triggerBossCutscene = () => startBossCutscene();
+      snapshot.skipBossCutscene = () => finishBossCutscene();
       snapshot.checkForUpdate = () => checkForUpdate();
       snapshot.damagePlayer = (dmg = 10) => applyPlayerDamage(dmg, { useArmor: false, playSound: false });
       snapshot.hitEnemy = (idx = 0, zone = 'body', dmgMult = 1) => {

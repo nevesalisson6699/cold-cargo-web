@@ -1,7 +1,7 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + Rigged PSX FBX models
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { createCharacterTexturePack } from './textures.js?v=26';
+import { createCharacterTexturePack } from './textures.js?v=27';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -896,8 +896,15 @@ export function createEnemyManager({
   }
 
   let activeBoss = null;
-  function spawnBoss(x = 0, y = 4.2, z = -52) {
-    if (activeBoss && activeBoss.state !== 'MORTO') return activeBoss;
+  function spawnBoss(x = 0, y = 4.2, z = -52, { inCutscene = false } = {}) {
+    if (activeBoss && activeBoss.state !== 'MORTO') {
+      if (inCutscene) {
+        activeBoss.inCutscene = true;
+        activeBoss.root.position.set(x, y, z);
+        activeBoss.root.rotation.y = Math.PI;
+      }
+      return activeBoss;
+    }
     activeBoss = spawnFromSpec({
       sector: 'E',
       type: 'mutant',
@@ -907,7 +914,66 @@ export function createEnemyManager({
       z,
       wps: [{ x: -8.0, z: -52 }, { x: 8.0, z: -52 }],
     }, true);
+    activeBoss.inCutscene = Boolean(inCutscene);
+    if (inCutscene) activeBoss.root.rotation.y = Math.PI;
     return activeBoss;
+  }
+
+  function setBossCutscenePose(x, y, z, rotY, mode = 'walk', dt = 0.016, timeSec = 0) {
+    if (!activeBoss || activeBoss.state === 'MORTO') return;
+    activeBoss.inCutscene = true;
+    activeBoss.root.position.set(x, y, z);
+    activeBoss.root.rotation.y = rotY;
+    const animDt = Math.min(0.05, Math.max(0.001, dt));
+    activeBoss.walkCycle = (activeBoss.walkCycle || 0) + animDt * (mode === 'walk' ? 6.2 : 1.4);
+    if (activeBoss.rig?.hasBones) {
+      const rig = activeBoss.rig;
+      const drop = rig.armDrop;
+      if (mode === 'roar') {
+        const pulse = Math.sin(timeSec * 12) * 0.04;
+        setBoneOffsets(rig.hips, 0.06, 0, 0);
+        setBoneOffsets(rig.spine, 0.22 + pulse, 0, 0);
+        setBoneOffsets(rig.spine1, 0.16, 0, 0);
+        setBoneOffsets(rig.neck, 0.24, 0, 0);
+        setBoneOffsets(rig.head, 0.3 + pulse, Math.sin(timeSec * 8) * 0.06, 0);
+        setBoneOffsets(rig.leftUpLeg, 0.18, 0, 0.1);
+        setBoneOffsets(rig.rightUpLeg, -0.14, 0, -0.1);
+        setBoneOffsets(rig.leftLeg, -0.22, 0, 0);
+        setBoneOffsets(rig.rightLeg, -0.12, 0, 0);
+        setBoneOffsets(rig.leftArm, 1.35 + pulse, 0, drop - 0.55);
+        setBoneOffsets(rig.rightArm, 1.35 + pulse, 0, -drop + 0.55);
+        setBoneOffsets(rig.leftForeArm, 0.55, 0, 0);
+        setBoneOffsets(rig.rightForeArm, 0.55, 0, 0);
+      } else {
+        const p = activeBoss.walkCycle;
+        setBoneOffsets(rig.hips, 0.04, Math.sin(p) * 0.12, Math.sin(p) * 0.06);
+        setBoneOffsets(rig.spine, -0.22, Math.sin(p - 0.2) * 0.14, 0);
+        setBoneOffsets(rig.spine1, -0.14, Math.sin(p - 0.2) * 0.1, 0);
+        setBoneOffsets(rig.neck, 0.12, 0, 0);
+        setBoneOffsets(rig.head, 0.16, 0, 0);
+        setBoneOffsets(rig.leftUpLeg, Math.sin(p) * 0.72, 0, 0);
+        setBoneOffsets(rig.rightUpLeg, Math.sin(p + Math.PI) * 0.72, 0, 0);
+        setBoneOffsets(rig.leftLeg, -Math.max(0, Math.sin(p - 0.5)) * 0.78, 0, 0);
+        setBoneOffsets(rig.rightLeg, -Math.max(0, Math.sin(p + Math.PI - 0.5)) * 0.78, 0, 0);
+        applyEnemyArmChain(rig, { isChasing: true, speedNorm: 1.0, walkCycle: p - 0.35, atkSin: 0, breath: 0, flinchAmt: 0 });
+      }
+    }
+    if (activeBoss.fbxRoot) {
+      activeBoss.fbxRoot.position.y = mode === 'walk' ? Math.abs(Math.sin(activeBoss.walkCycle)) * 0.05 : 0;
+      activeBoss.fbxRoot.rotation.x = mode === 'roar' ? 0.14 : -0.06;
+    }
+  }
+
+  function endBossCutscene(finalX = 0, finalY = 4.2, finalZ = -50.2) {
+    if (!activeBoss) return;
+    activeBoss.root.position.set(finalX, finalY, finalZ);
+    activeBoss.root.rotation.y = Math.PI;
+    activeBoss.inCutscene = false;
+    if (activeBoss.state !== 'MORTO') activeBoss.state = 'PERSEGUINDO';
+    if (activeBoss.fbxRoot) {
+      activeBoss.fbxRoot.position.y = 0;
+      activeBoss.fbxRoot.rotation.x = 0;
+    }
   }
 
   function getBossSnapshot() {
@@ -1375,6 +1441,10 @@ export function createEnemyManager({
       }
 
       const sameFloor = Math.abs(playerPos.y - pos.y) <= 1.8;
+      if (e.inCutscene) {
+        e.hpBarGroup.visible = false;
+        continue;
+      }
       if (e.state === 'MORTO') {
         e.hpBarGroup.visible = false;
         if (e.ragdoll && e.ragdoll.active && !e.ragdoll.settled) {
@@ -2158,6 +2228,8 @@ export function createEnemyManager({
     spawnExtractionAmbush,
     spawnDelayedReinforcement,
     spawnBoss,
+    setBossCutscenePose,
+    endBossCutscene,
     getBossSnapshot,
     getThreatLevel,
     getLoadedEnemyTemplates: () => Object.keys(enemyModelTemplates),
