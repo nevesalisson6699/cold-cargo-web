@@ -1,7 +1,7 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + Rigged PSX FBX models
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { createCharacterTexturePack } from './textures.js?v=24';
+import { createCharacterTexturePack } from './textures.js?v=25';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;

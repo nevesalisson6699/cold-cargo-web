@@ -78,6 +78,135 @@ body {
   border-radius: 3px;
 }
 
+#hud-progress {
+  position: fixed;
+  top: 26px;
+  left: 8px;
+  z-index: 12;
+  pointer-events: none;
+  max-width: 248px;
+  padding: 4px 8px;
+  border-radius: 3px;
+  background: rgba(5, 10, 18, 0.48);
+  border: 1px solid rgba(124, 196, 250, 0.16);
+  border-left: 2px solid rgba(124, 196, 250, 0.68);
+}
+
+.hud-progress-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-family: Consolas, monospace;
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+#hud-progress-sector {
+  color: #8ecae6;
+  font-weight: 700;
+}
+
+#hud-progress-badge {
+  color: #ffd166;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#hud-progress-goal {
+  font-size: 10.5px;
+  color: rgba(228, 238, 248, 0.9);
+  margin-top: 2px;
+  line-height: 1.25;
+}
+
+.tutorial-card {
+  max-width: 680px;
+  max-height: 92vh;
+  overflow-y: auto;
+  text-align: left;
+}
+
+.tutorial-kicker {
+  font-family: Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  color: #7cc4fa;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+  text-align: center;
+}
+
+.tutorial-card h2 {
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.tutorial-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  text-align: left;
+}
+
+.tutorial-col {
+  background: rgba(8, 15, 24, 0.65);
+  border: 1px solid rgba(124, 196, 250, 0.15);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+
+.tutorial-heading {
+  font-family: Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #ffd166;
+  margin-bottom: 8px;
+}
+
+.tutorial-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tutorial-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: rgba(228, 238, 248, 0.92);
+  padding: 3px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.tutorial-row:last-child {
+  border-bottom: none;
+}
+
+.tutorial-tip {
+  margin-top: 10px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: rgba(124, 196, 250, 0.08);
+  border-left: 2px solid rgba(124, 196, 250, 0.6);
+  font-size: 11px;
+  color: rgba(210, 232, 248, 0.9);
+}
+
+.tutorial-actions {
+  margin-top: 14px;
+  display: flex;
+  justify-content: center;
+}
+
+.tutorial-actions .btn-primary {
+  min-width: 240px;
+}
+
 body.hud-hidden #hud,
 body.hud-hidden #boss-hud {
   display: none !important;
@@ -1503,6 +1632,75 @@ select {
     left: 8px;
     max-width: 240px;
     padding: 4px 8px;
+  }
+
+  #hud-progress {
+    top: 24px;
+    left: 6px;
+    max-width: 205px;
+    padding: 3px 6px;
+  }
+
+  #hud-progress-goal { font-size: 9.5px; }
+
+  .tutorial-card {
+    padding: 8px 10px;
+    max-height: 96vh;
+  }
+
+  .tutorial-kicker {
+    font-size: 8.5px;
+    margin-bottom: 1px;
+  }
+
+  .tutorial-card h2 {
+    font-size: 14px;
+    margin-bottom: 6px;
+  }
+
+  .tutorial-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .tutorial-col {
+    padding: 5px 7px;
+  }
+
+  .tutorial-heading {
+    font-size: 8.5px;
+    margin-bottom: 4px;
+  }
+
+  .tutorial-list {
+    gap: 1px;
+  }
+
+  .tutorial-row {
+    font-size: 9px;
+    padding: 1px 0;
+    gap: 4px;
+  }
+
+  .tutorial-row kbd {
+    font-size: 8px;
+    padding: 0 3px;
+  }
+
+  .tutorial-tip {
+    margin-top: 5px;
+    padding: 3px 5px;
+    font-size: 8.5px;
+  }
+
+  .tutorial-actions {
+    margin-top: 6px;
+  }
+
+  .tutorial-actions .btn-primary {
+    padding: 6px 14px;
+    font-size: 10.5px;
+    min-width: 190px;
   }
 
   #objective-text { font-size: 10px; }

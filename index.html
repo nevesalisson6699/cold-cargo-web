@@ -6,9 +6,9 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>COLD CARGO — v17.5</title>
+  <title>COLD CARGO — v17.6</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1118'/%3E%3Cpath d='M16 5l2 7 7 1-5 5 1 8-5-4-5 4 1-8-5-5 7-1z' fill='%2338bdf8'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./style.css?v=24" />
+  <link rel="stylesheet" href="./style.css?v=25" />
   <script type="importmap">
     {
       "imports": {
@@ -49,6 +49,14 @@
     <div id="objective-bar" class="hud-panel hidden">
       <div id="sector-name">Setor A — Convés Principal</div>
       <div id="objective-text">Explore o Porão (Oeste) e encontre o Cartão de Manutenção e os Fusíveis.</div>
+    </div>
+
+    <div id="hud-progress" aria-live="polite">
+      <div class="hud-progress-top">
+        <span id="hud-progress-sector">SETOR A • NÍVEL 0</span>
+        <span id="hud-progress-badge">FUSÍVEIS 0/3</span>
+      </div>
+      <div id="hud-progress-goal">Pegar Cartão de Manutenção (Porão)</div>
     </div>
 
     <div id="crosshair" aria-hidden="true">
@@ -174,7 +182,7 @@
 
     <div class="menu-corner-meta">
       <span id="start-record" class="start-record hidden" aria-live="polite"></span>
-      <span id="menu-version-badge" class="build-version">Versão v17.5</span>
+      <span id="menu-version-badge" class="build-version">Versão v17.6</span>
     </div>
   </div>
 
@@ -193,13 +201,14 @@
           <button id="btn-tab-save" type="button" class="btn-secondary">SALVAR JOGO</button>
           <button id="btn-tab-load-pause" type="button" class="btn-secondary">CARREGAR JOGO</button>
           <button id="btn-tab-controls" type="button" class="btn-secondary">CONTROLES</button>
+          <button id="btn-tab-tutorial" type="button" class="btn-secondary">TUTORIAL DE TECLAS [H]</button>
           <button id="btn-tab-audio" type="button" class="btn-secondary">CONFIG. DE ÁUDIO</button>
           <button id="btn-tab-graphics" type="button" class="btn-secondary">CONFIG. DE GRÁFICOS</button>
           <button id="btn-toggle-hud-pause" type="button" class="btn-secondary">HUD: VISÍVEL</button>
           <button id="btn-restart-pause" type="button" class="btn-secondary">REINICIAR</button>
           <button id="btn-to-menu" type="button" class="btn-danger">VOLTAR AO MENU</button>
         </div>
-        <div class="pause-version">Versão v17.5</div>
+        <div class="pause-version">Versão v17.6</div>
       </div>
 
       <div id="pause-controls" class="hidden">
@@ -455,6 +464,50 @@
     </div>
   </div>
 
+  <!-- Controls Tutorial Overlay (pre-intro + H / F1 / Pause) -->
+  <div id="tutorial-modal" class="overlay-screen hidden" role="dialog" aria-label="Tutorial de Controles">
+    <div class="modal-card wide tutorial-card">
+      <div class="tutorial-kicker">MANUAL DE CAMPO • M/V MERIDIAN-4</div>
+      <h2>CONTROLES &amp; SOBREVIVÊNCIA</h2>
+      <div class="tutorial-grid">
+        <div class="tutorial-col">
+          <div class="tutorial-heading">TECLADO &amp; MOUSE</div>
+          <div class="tutorial-list">
+            <div class="tutorial-row"><span><kbd>WASD</kbd></span><span>Mover</span></div>
+            <div class="tutorial-row"><span><kbd>Shift</kbd></span><span>Correr (stamina)</span></div>
+            <div class="tutorial-row"><span><kbd>RMB</kbd> / <kbd>LMB</kbd></span><span>Mirar / Atirar</span></div>
+            <div class="tutorial-row"><span><kbd>R</kbd></span><span>Recarregar</span></div>
+            <div class="tutorial-row"><span><kbd>F</kbd></span><span>Lanterna</span></div>
+            <div class="tutorial-row"><span><kbd>1</kbd>–<kbd>6</kbd></span><span>Trocar arma</span></div>
+            <div class="tutorial-row"><span><kbd>E</kbd></span><span>Interagir / Finalizar</span></div>
+            <div class="tutorial-row"><span><kbd>Q</kbd> / <kbd>C</kbd></span><span>Esquiva rápida</span></div>
+            <div class="tutorial-row"><span><kbd>I</kbd> / <kbd>M</kbd></span><span>Inventário / Mapa</span></div>
+            <div class="tutorial-row"><span><kbd>H</kbd> / <kbd>F1</kbd></span><span>Abrir tutorial</span></div>
+            <div class="tutorial-row"><span><kbd>ESC</kbd> / <kbd>P</kbd></span><span>Pausar</span></div>
+          </div>
+        </div>
+        <div class="tutorial-col">
+          <div class="tutorial-heading">CONTROLE / GAMEPAD</div>
+          <div class="tutorial-list">
+            <div class="tutorial-row"><span><kbd>L-Stick</kbd> / <kbd>R-Stick</kbd></span><span>Mover / Câmera</span></div>
+            <div class="tutorial-row"><span><kbd>LT</kbd> / <kbd>RT</kbd></span><span>Mirar / Atirar</span></div>
+            <div class="tutorial-row"><span><kbd>A</kbd> / <kbd>✕</kbd></span><span>Interagir / Confirmar</span></div>
+            <div class="tutorial-row"><span><kbd>B</kbd> / <kbd>○</kbd></span><span>Esquiva / Voltar</span></div>
+            <div class="tutorial-row"><span><kbd>X</kbd> / <kbd>□</kbd></span><span>Recarregar</span></div>
+            <div class="tutorial-row"><span><kbd>Y</kbd> / <kbd>△</kbd></span><span>Trocar arma</span></div>
+            <div class="tutorial-row"><span><kbd>LB</kbd> / <kbd>RB</kbd></span><span>Lanterna / Correr</span></div>
+            <div class="tutorial-row"><span><kbd>D-Pad</kbd></span><span>Armas 1–4 / Menus</span></div>
+            <div class="tutorial-row"><span><kbd>Select</kbd> / <kbd>Start</kbd></span><span>Mapa / Pause</span></div>
+          </div>
+          <div class="tutorial-tip">Dica: pressione <strong>ESC</strong> uma vez para pausar a qualquer momento.</div>
+        </div>
+      </div>
+      <div class="tutorial-actions">
+        <button id="btn-tutorial-continue" type="button" class="btn-primary">CONTINUAR [ENTER / ESPAÇO]</button>
+      </div>
+    </div>
+  </div>
+
   <div id="gamepad-toast" class="gamepad-toast hidden" role="status" aria-live="polite"></div>
 
   <div id="update-toast" class="update-toast hidden" role="status" aria-live="polite">
@@ -465,6 +518,6 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=24"></script>
+  <script type="module" src="./main.js?v=25"></script>
 </body>
 </html>

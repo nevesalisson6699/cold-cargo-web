@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=24';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=24';
-import { createCharacterTexturePack } from './textures.js?v=24';
+import { AudioEngine } from './audio.js?v=25';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=25';
+import { createCharacterTexturePack } from './textures.js?v=25';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=24';
-import { createEnemyManager } from './enemies.js?v=24';
-import { createGamepadManager } from './gamepad.js?v=24';
+} from './puzzles.js?v=25';
+import { createEnemyManager } from './enemies.js?v=25';
+import { createGamepadManager } from './gamepad.js?v=25';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=24';
+} from './ui.js?v=25';
 
-const APP_VERSION = '17.5';
-const APP_BUILD = 24;
-console.log('[COLD CARGO] v17.5 — Rastejador, LoS/andares e passada sincronizada');
+const APP_VERSION = '17.6';
+const APP_BUILD = 25;
+console.log('[COLD CARGO] v17.6 — Pause 1 ESC, tutorial de teclas e progresso na HUD');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -1016,7 +1016,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=24`,
+        `${path}?v=25`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -1030,7 +1030,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=24')
+    fetch('./assets/models/manifest.json?v=25')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1441,6 +1441,11 @@ let shipTime = 0;
 let shipRollDeg = 0;
 let currentFov = 60;
 let pointerLocked = false;
+let intentionalPointerUnlock = false;
+let intentionalUnlockResetTimer = null;
+let lastEscapePauseMs = 0;
+let tutorialPendingIntro = false;
+let tutorialFromPause = false;
 let lastMuzzleWorldDir = { x: 0, y: 0, z: -1 };
 let lastLaserEnd = null;
 
@@ -1517,7 +1522,7 @@ const ui = createUI({
     paused = false;
     ui.showStartMenu(false);
     ui.showPauseMenu(false);
-    startIntro();
+    openTutorialOverlay({ preIntro: true, fromPause: false });
   },
   onContinue: () => {
     const latest = getLatestSaveSlot();
@@ -1536,6 +1541,8 @@ const ui = createUI({
     dismissedUpdateKey = pendingUpdateKey;
   },
   onSkipIntro: () => finishIntro(),
+  onOpenTutorial: () => openTutorialOverlay({ preIntro: false, fromPause: true }),
+  onCloseTutorial: () => closeTutorialOverlay(),
   onResume: () => {
     paused = false;
     ui.showPauseMenu(false);
@@ -1632,7 +1639,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v17.5',
+    version: 'v17.6',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -2080,7 +2087,42 @@ function finishIntro() {
   startRadioIntro();
 }
 
+function openTutorialOverlay({ preIntro = false, fromPause = false } = {}) {
+  tutorialPendingIntro = Boolean(preIntro);
+  tutorialFromPause = Boolean(fromPause);
+  mouseAiming = false;
+  gamepadAiming = false;
+  gamepadFireHeld = false;
+  isAiming = false;
+  leftHeld = false;
+  exitPointerLockSafe();
+  if (fromPause) ui.showPauseMenu(false);
+  ui.openTutorial({ preIntro });
+}
+
+function closeTutorialOverlay() {
+  if (!ui.isTutorialOpen()) return;
+  const startCutscene = tutorialPendingIntro;
+  const returnToPause = tutorialFromPause;
+  tutorialPendingIntro = false;
+  tutorialFromPause = false;
+  ui.closeTutorial();
+  if (startCutscene) {
+    startIntro();
+  } else if (returnToPause) {
+    ui.showPauseMenu(true, 'main', false);
+  } else if (started && !paused && !gameOver && !missionComplete) {
+    requestPointerLockSafe();
+  }
+}
+
 function exitPointerLockSafe() {
+  intentionalPointerUnlock = true;
+  if (intentionalUnlockResetTimer) clearTimeout(intentionalUnlockResetTimer);
+  intentionalUnlockResetTimer = setTimeout(() => {
+    intentionalPointerUnlock = false;
+    intentionalUnlockResetTimer = null;
+  }, 250);
   try {
     if (document.pointerLockElement) document.exitPointerLock();
   } catch {
@@ -2110,6 +2152,40 @@ function getObjectiveText() {
   const fusesOwned = FUSE_SEQUENCE.filter((id) => inventory.has(id)).length;
   if (fusesOwned < 3) return `Encontre os fusíveis (${fusesOwned}/3) e vá à Sala de Máquinas (Setor C).`;
   return 'Leve os 3 fusíveis ao Painel da Sala de Máquinas (Setor C).';
+}
+
+function getCompactProgress() {
+  const floor = getFloorLevel(playerGroup.position.y);
+  const sector = `SETOR ${currentSector} • NÍVEL ${floor}`;
+  const fusesOwned = FUSE_SEQUENCE.filter((id) => inventory.has(id)).length;
+  let badge = `FUSÍVEIS ${fusesOwned}/3`;
+  let goal = 'Explorar o navio';
+  if (extractionReady) {
+    badge = 'EXTRAÇÃO';
+    goal = 'Voltar à Balsa na Popa (Setor A)';
+  } else if (bridgeUnlocked) {
+    badge = 'PONTE ABERTA';
+    goal = 'Acionar Rádio de Socorro (Setor E)';
+  } else if (generatorActive && !inventory.has('bridge_card')) {
+    badge = 'ENERGIA ON';
+    goal = 'Abrir Cofre no Setor B (Cartão Ponte)';
+  } else if (generatorActive) {
+    badge = 'ENERGIA ON';
+    goal = 'Destrancar Ponte (Setor B Norte)';
+  } else if (fusesInstalled) {
+    badge = 'FUSÍVEIS 3/3';
+    goal = 'Ativar Gerador na Sala de Máquinas';
+  } else if (!inventory.has('maint_card')) {
+    badge = `FUSÍVEIS ${fusesOwned}/3`;
+    goal = 'Pegar Cartão de Manutenção (Porão)';
+  } else if (fusesOwned < 3) {
+    badge = `FUSÍVEIS ${fusesOwned}/3`;
+    goal = `Coletar Fusíveis (${fusesOwned}/3) → Setor C`;
+  } else {
+    badge = 'FUSÍVEIS 3/3';
+    goal = 'Instalar Fusíveis no Painel (Setor C)';
+  }
+  return { sector, badge, goal };
 }
 
 function getObjectiveTarget() {
@@ -2184,6 +2260,9 @@ function resetGame() {
   introActive = false;
   introStep = 0;
   introElapsed = 0;
+  tutorialPendingIntro = false;
+  tutorialFromPause = false;
+  ui.closeTutorial?.();
   gameOver = false;
   missionComplete = false;
   setFlashlightEnabled(true);
@@ -2264,10 +2343,27 @@ try {
 // ---------------------------------------------------------------------------
 const keys = {};
 
+function pauseGameFromGameplay() {
+  if (!started || paused || gameOver || missionComplete || introActive || ui.isTutorialOpen?.()) return;
+  paused = true;
+  mouseAiming = false;
+  gamepadAiming = false;
+  gamepadFireHeld = false;
+  isAiming = false;
+  leftHeld = false;
+  exitPointerLockSafe();
+  ui.showPauseMenu(true, 'main', false);
+}
+
 function togglePause() {
   if (!started || gameOver || missionComplete || introActive) return;
+  if (ui.isTutorialOpen?.()) {
+    closeTutorialOverlay();
+    return;
+  }
   if (ui.isNoteReaderOpen()) {
     ui.closeNoteReader();
+    requestPointerLockSafe();
     return;
   }
   if (ui.isMapOpen()) {
@@ -2277,17 +2373,13 @@ function togglePause() {
   }
   if (ui.isInventoryOpen() || ui.isKeypadOpen() || ui.isFuseOpen()) {
     ui.closeModals();
+    requestPointerLockSafe();
     return;
   }
-  paused = !paused;
-  if (paused) {
-    mouseAiming = false;
-    gamepadAiming = false;
-    gamepadFireHeld = false;
-    isAiming = false;
-    exitPointerLockSafe();
-    ui.showPauseMenu(true, 'main', false);
+  if (!paused) {
+    pauseGameFromGameplay();
   } else {
+    paused = false;
     ui.clearGamepadFocus?.();
     ui.showPauseMenu(false);
     requestPointerLockSafe();
@@ -2295,6 +2387,14 @@ function togglePause() {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (ui.isTutorialOpen?.()) {
+    if (e.code === 'Enter' || e.code === 'Space' || e.code === 'Escape' || e.code === 'KeyH' || e.code === 'F1') {
+      e.preventDefault();
+      closeTutorialOverlay();
+    }
+    return;
+  }
+
   if (introActive) {
     if (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter') {
       e.preventDefault();
@@ -2313,6 +2413,10 @@ window.addEventListener('keydown', (e) => {
   const kb = controlSettings.keybinds;
 
   if (e.code === 'Escape' || e.code === kb.pause) {
+    if (e.code === 'Escape' && performance.now() - lastEscapePauseMs < 200) {
+      e.preventDefault();
+      return;
+    }
     if (extrasOpen) {
       e.preventDefault();
       ui.showExtras(false);
@@ -2336,6 +2440,13 @@ window.addEventListener('keydown', (e) => {
     }
     e.preventDefault();
     togglePause();
+    return;
+  }
+
+  if (e.code === 'KeyH' || e.code === 'F1') {
+    if (!started || gameOver || missionComplete || paused || introActive || ui.isModalOpen()) return;
+    e.preventDefault();
+    openTutorialOverlay({ preIntro: false, fromPause: false });
     return;
   }
 
@@ -2430,7 +2541,30 @@ window.addEventListener('keyup', (e) => {
 });
 
 document.addEventListener('pointerlockchange', () => {
+  const wasLocked = pointerLocked;
   pointerLocked = document.pointerLockElement === renderer.domElement;
+  if (wasLocked && !pointerLocked) {
+    const wasIntentional = intentionalPointerUnlock;
+    intentionalPointerUnlock = false;
+    if (intentionalUnlockResetTimer) {
+      clearTimeout(intentionalUnlockResetTimer);
+      intentionalUnlockResetTimer = null;
+    }
+    if (
+      !wasIntentional &&
+      started &&
+      !paused &&
+      !gameOver &&
+      !missionComplete &&
+      !introActive &&
+      !extrasOpen &&
+      !ui.isModalOpen() &&
+      !ui.isPauseOpen()
+    ) {
+      lastEscapePauseMs = performance.now();
+      pauseGameFromGameplay();
+    }
+  }
 });
 
 window.addEventListener('contextmenu', (e) => {
@@ -3167,9 +3301,13 @@ function computeNearestInteractiveDist(px, pz) {
 
 function renderHUD() {
   const stateLabel = isReloading ? 'RECARREGANDO' : isAiming ? 'MIRANDO' : 'NORMAL';
+  const prog = getCompactProgress();
   ui.updateHUD({
     sectorLabel: SECTORS[currentSector]?.name || currentSector,
     objectiveText: getObjectiveText(),
+    progressSector: prog.sector,
+    progressBadge: prog.badge,
+    progressGoal: prog.goal,
     state: stateLabel,
     flashlightOn,
     playerHP,
@@ -3270,6 +3408,21 @@ function animate(now) {
       enemyManager.animatePreviewRig?.(activeExtrasPreview, now * 0.001);
     }
     renderer.render(extrasScene, extrasCamera);
+    return;
+  }
+
+  // Tutorial overlay (freezes gameplay; keeps rain alive if waiting before intro cutscene)
+  if (ui.isTutorialOpen?.()) {
+    if (gp.connected && (gp.interact || gp.pause || gp.dodge)) {
+      closeTutorialOverlay();
+      return;
+    }
+    audio.stopTension?.();
+    if (tutorialPendingIntro) {
+      shipTime += dt;
+      shipMap.update(dt, shipTime, false, graphicsSettings.quality, () => {});
+    }
+    renderer.render(scene, camera);
     return;
   }
 
@@ -4131,7 +4284,10 @@ Object.defineProperty(window, '__COLD_CARGO__', {
     const snapshot = {
       started,
       paused,
-      introActive,
+      introActive: introActive || (ui.isTutorialOpen?.() && tutorialPendingIntro),
+      cutsceneActive: introActive,
+      tutorialOpen: ui.isTutorialOpen?.() || false,
+      progress: getCompactProgress(),
       introStep,
       missionComplete,
       gameOver,
@@ -4322,6 +4478,11 @@ Object.defineProperty(window, '__COLD_CARGO__', {
           e.state = 'PERSEGUINDO';
           e.attackCooldown = 0;
         }
+      };
+      snapshot.simulateEscPointerUnlock = () => {
+        pointerLocked = true;
+        intentionalPointerUnlock = false;
+        document.dispatchEvent(new Event('pointerlockchange'));
       };
     }
     return snapshot;

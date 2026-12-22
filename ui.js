@@ -1,7 +1,7 @@
 // UI & Modal Manager: Start Menu, Pause, Remappable Controls, Audio/Graphics Settings,
 // Inventory, Safe Keypad, Fuse Panel, HUD, Game Over, Mission Complete & Local Records
 
-import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=24';
+import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=25';
 
 const GFX_STORAGE_KEY = 'cold_cargo_gfx_v1';
 const CONTROLS_STORAGE_KEY = 'cold_cargo_controls_v1';
@@ -365,6 +365,8 @@ export function createUI({
   onDifficultyChange,
   onResetRecords,
   onSkipIntro,
+  onOpenTutorial,
+  onCloseTutorial,
   onSafeUnlocked,
   onWrongCode,
   onFuseStep,
@@ -451,6 +453,7 @@ export function createUI({
       elFuseModal,
       elInventoryModal,
       elMapModal,
+      elTutorialModal,
       elPauseMenu,
       elGameOver,
       elMissionComplete,
@@ -621,6 +624,12 @@ export function createUI({
   // HUD
   const elSectorName = document.getElementById('sector-name');
   const elObjectiveText = document.getElementById('objective-text');
+  const elHudProgressSector = document.getElementById('hud-progress-sector');
+  const elHudProgressBadge = document.getElementById('hud-progress-badge');
+  const elHudProgressGoal = document.getElementById('hud-progress-goal');
+  const elTutorialModal = document.getElementById('tutorial-modal');
+  const elBtnTutorialContinue = document.getElementById('btn-tutorial-continue');
+  const elBtnTabTutorial = document.getElementById('btn-tab-tutorial');
   const elStateBadge = document.getElementById('state-badge');
   const elFlashlightBadge = document.getElementById('flashlight-badge');
   const elHPValue = document.getElementById('hp-value');
@@ -1308,6 +1317,21 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     elKeypadModal.classList.add('hidden');
     elFuseModal.classList.add('hidden');
     elSaveLoadModal?.classList.add('hidden');
+    elTutorialModal?.classList.add('hidden');
+  }
+
+  function openTutorial({ preIntro = false } = {}) {
+    if (!elTutorialModal) return;
+    if (elBtnTutorialContinue) {
+      elBtnTutorialContinue.textContent = preIntro
+        ? 'CONTINUAR [ENTER / ESPAÇO]'
+        : 'FECHAR [H / ESC]';
+    }
+    elTutorialModal.classList.remove('hidden');
+  }
+
+  function closeTutorial() {
+    elTutorialModal?.classList.add('hidden');
   }
 
   function openMap(objectiveText = '') {
@@ -1326,10 +1350,11 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   function isKeypadOpen() { return !elKeypadModal.classList.contains('hidden'); }
   function isFuseOpen() { return !elFuseModal.classList.contains('hidden'); }
   function isSaveLoadOpen() { return elSaveLoadModal ? !elSaveLoadModal.classList.contains('hidden') : false; }
+  function isTutorialOpen() { return elTutorialModal ? !elTutorialModal.classList.contains('hidden') : false; }
   function isExtrasOpen() { return elExtrasOverlay ? !elExtrasOverlay.classList.contains('hidden') : false; }
   function isCreditsOpen() { return elCreditsOverlay ? !elCreditsOverlay.classList.contains('hidden') : false; }
   function isPauseOpen() { return !elPauseMenu.classList.contains('hidden'); }
-  function isModalOpen() { return isInventoryOpen() || isMapOpen() || isNoteReaderOpen() || isKeypadOpen() || isFuseOpen() || isSaveLoadOpen(); }
+  function isModalOpen() { return isInventoryOpen() || isMapOpen() || isNoteReaderOpen() || isKeypadOpen() || isFuseOpen() || isSaveLoadOpen() || isTutorialOpen(); }
 
   // -------------------------------------------------------------------------
   // HUD Feedback
@@ -1378,6 +1403,9 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   function updateHUD({
     sectorLabel,
     objectiveText,
+    progressSector = '',
+    progressBadge = '',
+    progressGoal = '',
     state,
     flashlightOn,
     playerHP,
@@ -1408,6 +1436,18 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     if (elObjectiveText && hudCache.objectiveText !== objectiveText) {
       hudCache.objectiveText = objectiveText;
       elObjectiveText.textContent = objectiveText;
+    }
+    if (elHudProgressSector && hudCache.progressSector !== progressSector) {
+      hudCache.progressSector = progressSector;
+      elHudProgressSector.textContent = progressSector;
+    }
+    if (elHudProgressBadge && hudCache.progressBadge !== progressBadge) {
+      hudCache.progressBadge = progressBadge;
+      elHudProgressBadge.textContent = progressBadge;
+    }
+    if (elHudProgressGoal && hudCache.progressGoal !== progressGoal) {
+      hudCache.progressGoal = progressGoal;
+      elHudProgressGoal.textContent = progressGoal;
     }
     if (elFullMapObjective && isMapOpen() && hudCache.mapObjectiveText !== objectiveText) {
       hudCache.mapObjectiveText = objectiveText;
@@ -1585,6 +1625,8 @@ const elWeaponSlots = document.getElementById('weapon-slots');
   document.getElementById('btn-tab-save')?.addEventListener('click', () => openSaveLoadModal('save', false));
   document.getElementById('btn-tab-load-pause')?.addEventListener('click', () => openSaveLoadModal('load', false));
   document.getElementById('btn-tab-controls').addEventListener('click', () => showPauseTab('controls'));
+  elBtnTabTutorial?.addEventListener('click', () => onOpenTutorial?.());
+  elBtnTutorialContinue?.addEventListener('click', () => onCloseTutorial?.());
   document.getElementById('btn-tab-audio').addEventListener('click', () => showPauseTab('audio'));
   document.getElementById('btn-tab-graphics').addEventListener('click', () => showPauseTab('graphics'));
   document.getElementById('btn-restart-pause').addEventListener('click', () => onRestart?.());
@@ -1737,6 +1779,8 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     closeInventory,
     openMap,
     closeMap,
+    openTutorial,
+    closeTutorial,
     getMapViewFloor,
     setMapViewFloor,
     syncMapFloorTabs,
@@ -1760,6 +1804,7 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     isKeypadOpen,
     isFuseOpen,
     isSaveLoadOpen,
+    isTutorialOpen,
     isExtrasOpen,
     isCreditsOpen,
     isPauseOpen,
