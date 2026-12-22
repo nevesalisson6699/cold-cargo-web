@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=21';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=21';
-import { createCharacterTexturePack } from './textures.js?v=21';
+import { AudioEngine } from './audio.js?v=22';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, getEnvironmentalZone, createShipMap } from './map.js?v=22';
+import { createCharacterTexturePack } from './textures.js?v=22';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=21';
-import { createEnemyManager } from './enemies.js?v=21';
-import { createGamepadManager } from './gamepad.js?v=21';
+} from './puzzles.js?v=22';
+import { createEnemyManager } from './enemies.js?v=22';
+import { createGamepadManager } from './gamepad.js?v=22';
 import {
   createUI,
   loadGraphicsSettings,
@@ -30,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=21';
+} from './ui.js?v=22';
 
-const APP_VERSION = '17.2';
-const APP_BUILD = 21;
-console.log('[COLD CARGO] v17.2 — Fix hiperextensao da coluna do jogador');
+const APP_VERSION = '17.3';
+const APP_BUILD = 22;
+console.log('[COLD CARGO] v17.3 — Sons reais de armas/zumbis e sistema de radio');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -1016,7 +1016,7 @@ function loadWeaponModels() {
     const loadOne = (id, path) => {
       if (!path) return;
       loader.load(
-        `${path}?v=21`,
+        `${path}?v=22`,
         (gltf) => {
           try {
             mountWeaponGlb(id, gltf.scene);
@@ -1030,7 +1030,7 @@ function loadWeaponModels() {
         }
       );
     };
-    fetch('./assets/models/manifest.json?v=21')
+    fetch('./assets/models/manifest.json?v=22')
       .then((res) => (res.ok ? res.json() : null))
       .then((manifest) => {
         const paths = manifest?.weapons || {};
@@ -1371,7 +1371,7 @@ function startRadioIntro() {
   radioIntroActive = true;
   radioIntroIndex = 0;
   radioIntroTimer = 3.6;
-  audio.playRadioSquelch?.(true);
+  audio.playRadioDialogue?.('intro_1');
   ui.showStorySubtitle(RADIO_INTRO_LINES[0], 3500);
 }
 
@@ -1380,6 +1380,7 @@ function stopRadioIntro(withSquelch = false) {
   radioIntroActive = false;
   radioIntroIndex = 0;
   radioIntroTimer = 0;
+  audio.stopRadioDialogue?.();
   if (withSquelch) audio.playRadioSquelch?.(false);
   ui.showStorySubtitle('');
 }
@@ -1628,7 +1629,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v17.2',
+    version: 'v17.3',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -3088,7 +3089,7 @@ function triggerInteract() {
     enemyManager.spawnExtractionAmbush();
     enemyManager.spawnBoss?.(0, 4.2, -52);
     audio.playAlarm();
-    audio.playRadioStatic(0.7);
+    audio.playRadioDialogue?.('distress_call');
     ui.showFeedback('SOCORRO ACIONADO! CORRA PARA A PROA!', 'finish', 2800);
     ui.showStorySubtitle('HELICÓPTERO A CAMINHO DA PROA — Derrote a Aberração da Carga!', 5200);
     autoSaveMilestone();
@@ -3989,6 +3990,7 @@ function animate(now) {
     audio.updateHelicopterSound?.(dt, true, heliProgress);
     if (bossSnap && bossSnap.state === 'MORTO' && !bossDefeatedNotified) {
       bossDefeatedNotified = true;
+      audio.playRadioDialogue?.('heli_clear');
       ui.showStorySubtitle('Voz do piloto: Área limpa! Corra para a balsa/extração agora!', 5000);
     }
   }
@@ -4015,7 +4017,7 @@ function animate(now) {
           stopRadioIntro(true);
         } else {
           radioIntroTimer = 3.5;
-          audio.playRadioStatic?.(0.28);
+          audio.playRadioDialogue?.(`intro_${radioIntroIndex + 1}`);
           ui.showStorySubtitle(RADIO_INTRO_LINES[radioIntroIndex], 3400);
         }
       }
@@ -4189,6 +4191,8 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       hudHidden: Boolean(graphicsSettings.hudHidden),
       flashlightIntensity: flashlight.intensity,
       flashlightVisible: flashlight.visible,
+      audioSamplesLoaded: audio.getLoadedSampleCount?.() || 0,
+      hasRadioDialogue: typeof audio.playRadioDialogue === 'function',
       updateToastVisible: ui.isUpdateToastVisible?.() || false,
       envZone: currentEnvZone,
       shortcutDoorLocked: Boolean(shipMap.doors.door_machinery_shortcut?.locked),
@@ -4274,6 +4278,7 @@ Object.defineProperty(window, '__COLD_CARGO__', {
         if (Number.isFinite(nextPitch)) pitch = THREE.MathUtils.clamp(nextPitch, -0.78, 0.72);
       };
       snapshot.fireOnce = () => fireWeapon();
+      snapshot.playRadioDialogue = (id) => audio.playRadioDialogue?.(id);
     }
     return snapshot;
   },

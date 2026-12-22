@@ -1,7 +1,7 @@
 // Enemy system: Mutants (Cold Fear knockdown rule) & Fast Parasites (Exocel-inspired) + Rigged PSX FBX models
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { createCharacterTexturePack } from './textures.js?v=21';
+import { createCharacterTexturePack } from './textures.js?v=22';
 
 const ENEMY_MAX_HP = 100;
 const ENEMY_BODY_DAMAGE = 35;
@@ -1122,6 +1122,8 @@ export function createEnemyManager({
       enemy.lootGroup.position.set(enemy.root.position.x + 0.55, fy, enemy.root.position.z + 0.35);
       enemy.lootGroup.visible = true;
     }
+    const deathDist = playerPos ? enemy.root.position.distanceTo(playerPos) : 6;
+    onEnemySound?.('death', enemy.type, deathDist, 0);
   }
 
   function applyHit(enemy, zone, playerPos = null, dmgMult = 1, opts = {}) {
@@ -1178,6 +1180,7 @@ export function createEnemyManager({
         killEnemy(enemy, false, playerPos);
         return { valid: true, killed: true, zone };
       }
+      onEnemySound?.('hurt', enemy.type, playerPos ? enemy.root.position.distanceTo(playerPos) : 6, 0);
       enemy.state = 'PERSEGUINDO';
       return { valid: true, killed: false, zone };
     }
@@ -1196,6 +1199,7 @@ export function createEnemyManager({
     if (enemy.state !== 'DERRUBADO') {
       enemy.hp = Math.max(0, enemy.hp - ENEMY_BODY_DAMAGE * dmgMult);
       enemy.state = enemy.hp <= 0 ? 'DERRUBADO' : 'PERSEGUINDO';
+      onEnemySound?.('hurt', enemy.type, playerPos ? enemy.root.position.distanceTo(playerPos) : 6, 0);
       if (enemy.state === 'DERRUBADO') {
         enemy.downedTimer = difficulty.downedDuration;
         enemy.moveSpeed = 0;

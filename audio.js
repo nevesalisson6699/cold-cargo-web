@@ -2,6 +2,26 @@
 
 const AUDIO_STORAGE_KEY = 'cold_cargo_audio_v1';
 
+const SAMPLE_PATHS = {
+  pistol: './assets/audio/weapons/pistol.mp3?v=22',
+  shotgun: './assets/audio/weapons/shotgun.mp3?v=22',
+  smg: './assets/audio/weapons/smg.mp3?v=22',
+  rifle: './assets/audio/weapons/rifle.mp3?v=22',
+  reload: './assets/audio/weapons/reload.mp3?v=22',
+  empty: './assets/audio/weapons/empty.mp3?v=22',
+  knife: './assets/audio/weapons/knife.mp3?v=22',
+  bat: './assets/audio/weapons/bat.mp3?v=22',
+  zombie_attack: './assets/audio/sfx/zombie_attack.mp3?v=22',
+  zombie_hurt: './assets/audio/sfx/zombie_hurt.mp3?v=22',
+  zombie_death: './assets/audio/sfx/zombie_death.mp3?v=22',
+  zombie_growl: './assets/audio/sfx/zombie_growl.mp3?v=22',
+  zombie_scream: './assets/audio/sfx/zombie_scream.mp3?v=22',
+  zombie_crawler: './assets/audio/sfx/zombie_crawler.mp3?v=22',
+  bullet_hit: './assets/audio/sfx/bullet_hit.mp3?v=22',
+  flashlight_click: './assets/audio/sfx/flashlight_click.mp3?v=22',
+  ammo_pickup: './assets/audio/sfx/ammo_pickup.mp3?v=22',
+};
+
 const DEFAULT_AUDIO_SETTINGS = {
   master: 0.8,
   sfx: 0.85,
@@ -39,6 +59,62 @@ export class AudioEngine {
     this.rainStarted = false;
     this.isIndoors = false;
     this.generatorOn = false;
+    this.buffers = new Map();
+    this.radioBuffers = new Map();
+    this.radioManifest = null;
+    this.samplesPreloaded = false;
+    this._radioChainIn = null;
+    this._activeRadioSource = null;
+    this._activeRadioStatic = null;
+  }
+
+  getLoadedSampleCount() {
+    return this.buffers.size;
+  }
+
+  preloadSamples() {
+    if (this.samplesPreloaded || !this.ctx) return;
+    this.samplesPreloaded = true;
+    const entries = Object.entries(SAMPLE_PATHS);
+    for (const [key, url] of entries) {
+      fetch(url)
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((buf) => (buf && this.ctx ? this.ctx.decodeAudioData(buf) : null))
+        .then((decoded) => {
+          if (decoded) this.buffers.set(key, decoded);
+        })
+        .catch(() => {
+          // Silent fallback to procedural Web Audio
+        });
+    }
+    fetch('./assets/audio/radio/manifest.json?v=22')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data === 'object') this.radioManifest = data;
+      })
+      .catch(() => {
+        this.radioManifest = { voices: {} };
+      });
+  }
+
+  playSample(key, { gain = 0.65, bus = null, jitter = 0.04, rate = 1.0 } = {}) {
+    try {
+      if (!this.ctx || this.ctx.state !== 'running') return false;
+      const buf = this.buffers.get(key);
+      if (!buf) return false;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const pitchVar = jitter > 0 ? 1 + (Math.random() * 2 - 1) * jitter : 1;
+      src.playbackRate.value = Math.max(0.5, rate * pitchVar);
+      const g = this.ctx.createGain();
+      g.gain.value = gain;
+      src.connect(g);
+      g.connect(bus || this.sfxGain);
+      src.start(this.ctx.currentTime);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   saveSettings() {
@@ -92,6 +168,9 @@ export class AudioEngine {
       }
       if (!this.rainStarted) {
         this.startAmbientRain();
+      }
+      if (!this.samplesPreloaded) {
+        this.preloadSamples();
       }
       return true;
     } catch {
@@ -341,6 +420,7 @@ export class AudioEngine {
       if (this.turbineGain && this.ctx) {
         this.turbineGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.12);
       }
+      this.stopRadioDialogue();
     } catch {
       // Ignore
     }
@@ -515,6 +595,7 @@ export class AudioEngine {
   playHit(zone) {
     try {
       if (!this.ensure()) return;
+      const playedBody = this.playSample('bullet_hit', { gain: 0.46, jitter: 0.05 });
       const now = this.ctx.currentTime;
       if (zone === 'head') {
         const osc1 = this.ctx.createOscillator();
@@ -534,7 +615,7 @@ export class AudioEngine {
         osc2.start(now);
         osc1.stop(now + 0.17);
         osc2.stop(now + 0.17);
-      } else {
+      } else if (!playedBody) {
         const osc = this.ctx.createOscillator();
         const g = this.ctx.createGain();
         osc.type = 'sine';
@@ -594,6 +675,7 @@ export class AudioEngine {
   playReloadClick(finished = false) {
     try {
       if (!this.ensure()) return;
+      if (!finished && this.playSample('reload', { gain: 0.48, jitter: 0.03 })) return;
       const now = this.ctx.currentTime;
       const seq = finished
         ? [[0, 480, 740, 0.04], [0.06, 620, 880, 0.045]]
@@ -619,6 +701,7 @@ export class AudioEngine {
   playFlashlightClick(on) {
     try {
       if (!this.ensure()) return;
+      if (this.playSample('flashlight_click', { gain: 0.42, rate: on ? 1.04 : 0.94, jitter: 0.03 })) return;
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
@@ -639,6 +722,7 @@ export class AudioEngine {
   playPickup() {
     try {
       if (!this.ensure()) return;
+      if (this.playSample('ammo_pickup', { gain: 0.48, jitter: 0.04 })) return;
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
@@ -856,48 +940,22 @@ export class AudioEngine {
       } else if (weapon === 'bat') {
         this.playBatSwing(false);
       } else if (weapon === 'rifle') {
-        // Heavy automatic rifle: sharper crack + deeper body than SMG
-        this._noiseBurst({ dur: 0.07, freq: 1650 * tone * jitter, q: 0.9, gain: 0.26 + Math.random() * 0.05, bus });
-        this._thump({ f0: 195 * jitter, f1: 52, dur: 0.075, gain: 0.24 + Math.random() * 0.04, bus });
+        if (this.playSample('rifle', { gain: 0.66, bus, jitter: 0.04 })) return;
+        this._noiseBurst({ dur: 0.085, freq: 1550 * tone * jitter, q: 0.85, gain: 0.34, bus });
+        this._thump({ f0: 175 * jitter, f1: 38, dur: 0.12, gain: 0.38, type: 'sine', bus });
       } else if (weapon === 'shotgun') {
-        // Layered shotgun: sub-bass punch + wide blast + tail + pump-action rack
-        this._noiseBurst({ dur: 0.34, freq: 620 * tone, q: 0.45, gain: 0.56, bus });
-        this._noiseBurst({ dur: 0.13, freq: 1850 * tone, q: 0.7, gain: 0.32, bus });
-        this._thump({ f0: 128, f1: 26, dur: 0.34, gain: 0.58, type: 'sine', bus });
-        const now = this.ctx.currentTime;
-        for (const [offset, f0, f1] of [[0.34, 420, 260], [0.46, 340, 560]]) {
-          const osc = this.ctx.createOscillator();
-          const g = this.ctx.createGain();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(f0, now + offset);
-          osc.frequency.exponentialRampToValueAtTime(f1, now + offset + 0.055);
-          g.gain.setValueAtTime(0.06, now + offset);
-          g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.065);
-          osc.connect(g);
-          g.connect(this.sfxGain);
-          osc.start(now + offset);
-          osc.stop(now + offset + 0.07);
-        }
+        if (this.playSample('shotgun', { gain: 0.85, bus, jitter: 0.04 })) return;
+        this._noiseBurst({ dur: 0.36, freq: 580 * tone, q: 0.45, gain: 0.62, bus });
+        this._noiseBurst({ dur: 0.14, freq: 1750 * tone, q: 0.7, gain: 0.36, bus });
+        this._thump({ f0: 120, f1: 24, dur: 0.38, gain: 0.68, type: 'sine', bus });
       } else if (weapon === 'smg') {
-        // Rapid burst with subtle random pitch & volume variation
-        this._noiseBurst({ dur: 0.052, freq: 1520 * tone * jitter, q: 0.95, gain: 0.18 + Math.random() * 0.04, bus });
-        this._thump({ f0: 180 * jitter, f1: 68, dur: 0.048, gain: 0.15 + Math.random() * 0.03, bus });
+        if (this.playSample('smg', { gain: 0.52, bus, jitter: 0.05 })) return;
+        this._noiseBurst({ dur: 0.06, freq: 1480 * tone * jitter, q: 0.92, gain: 0.24, bus });
+        this._thump({ f0: 165 * jitter, f1: 52, dur: 0.065, gain: 0.24, type: 'sine', bus });
       } else {
-        // Pistol: crisp transient + short low body + subtle slide click
-        this._noiseBurst({ dur: 0.085, freq: 1950 * tone * jitter, q: 1.15, gain: 0.31, bus });
-        this._thump({ f0: 235 * jitter, f1: 58, dur: 0.075, gain: 0.23, bus });
-        const now = this.ctx.currentTime;
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(980, now + 0.065);
-        osc.frequency.exponentialRampToValueAtTime(520, now + 0.09);
-        g.gain.setValueAtTime(0.028, now + 0.065);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
-        osc.connect(g);
-        g.connect(this.sfxGain);
-        osc.start(now + 0.065);
-        osc.stop(now + 0.1);
+        if (this.playSample('pistol', { gain: 0.68, bus, jitter: 0.04 })) return;
+        this._noiseBurst({ dur: 0.095, freq: 1850 * tone * jitter, q: 1.1, gain: 0.36, bus });
+        this._thump({ f0: 215 * jitter, f1: 42, dur: 0.11, gain: 0.36, type: 'sine', bus });
       }
     } catch {
       // Ignore
@@ -907,11 +965,11 @@ export class AudioEngine {
   playKnifeSlash(hit = false) {
     try {
       if (!this.ensure()) return;
+      if (hit && this.playSample('knife', { gain: 0.56, jitter: 0.04 })) return;
       const now = this.ctx.currentTime;
-      // corte: ruído filtrado com sweep agudo -> grave
-      this._noiseBurst({ dur: hit ? 0.1 : 0.14, freq: hit ? 2600 : 4200, q: 1.4, gain: hit ? 0.26 : 0.16, type: 'highpass' });
+      this._noiseBurst({ dur: hit ? 0.11 : 0.14, freq: hit ? 2400 : 4200, q: 1.4, gain: hit ? 0.3 : 0.16, type: 'highpass' });
       if (hit) {
-        this._thump({ f0: 190, f1: 70, dur: 0.1, gain: 0.3 });
+        this._thump({ f0: 170, f1: 48, dur: 0.13, gain: 0.42, type: 'sine' });
       } else {
         const osc = this.ctx.createOscillator();
         const g = this.ctx.createGain();
@@ -933,8 +991,9 @@ export class AudioEngine {
   playBatSwing(hit = false) {
     try {
       if (!this.ensure()) return;
-      this._noiseBurst({ dur: hit ? 0.09 : 0.16, freq: hit ? 900 : 1500, q: 1.2, gain: hit ? 0.22 : 0.12, type: 'lowpass' });
-      this._thump({ f0: hit ? 160 : 110, f1: 55, dur: hit ? 0.12 : 0.09, gain: hit ? 0.32 : 0.1 });
+      if (hit && this.playSample('bat', { gain: 0.64, jitter: 0.04 })) return;
+      this._noiseBurst({ dur: hit ? 0.1 : 0.16, freq: hit ? 850 : 1500, q: 1.2, gain: hit ? 0.28 : 0.12, type: 'lowpass' });
+      this._thump({ f0: hit ? 145 : 110, f1: 42, dur: hit ? 0.16 : 0.09, gain: hit ? 0.46 : 0.1, type: 'sine' });
     } catch {
       // Ignore
     }
@@ -943,13 +1002,14 @@ export class AudioEngine {
   playDryFire() {
     try {
       if (!this.ensure() || !this._ready('dry', 200)) return;
+      if (this.playSample('empty', { gain: 0.52, jitter: 0.04 })) return;
       this._noiseBurst({ dur: 0.025, freq: 3200, q: 2, gain: 0.12 });
     } catch {
       // Ignore
     }
   }
 
-  // Monstros: kind = 'growl' | 'alert' | 'attack' | 'step'; stereo-panned & distance attenuated
+  // Monstros: kind = 'growl' | 'alert' | 'attack' | 'hurt' | 'death' | 'step'; stereo-panned & distance attenuated
   playEnemySound(kind, enemyType = 'mutant', dist = 8, pan = 0) {
     try {
       if (!this.ctx || this.ctx.state !== 'running') return;
@@ -958,6 +1018,8 @@ export class AudioEngine {
       const now = this.ctx.currentTime;
       if (kind === 'growl') {
         if (!this._ready('growl', 3500) || dist > 20) return;
+        const sampleKey = enemyType === 'parasite' ? 'zombie_crawler' : 'zombie_growl';
+        if (this.playSample(sampleKey, { gain: 0.46 * vol, bus, jitter: 0.04 })) return;
         const osc = this.ctx.createOscillator();
         const lfo = this.ctx.createOscillator();
         const lfoG = this.ctx.createGain();
@@ -985,7 +1047,7 @@ export class AudioEngine {
         lfo.stop(now + 1);
       } else if (kind === 'alert') {
         if (!this._ready('alert', 1800)) return;
-        // grito rouco ao avistar o jogador
+        if (this.playSample('zombie_scream', { gain: 0.52 * vol, bus, jitter: 0.04 })) return;
         const osc = this.ctx.createOscillator();
         const bp = this.ctx.createBiquadFilter();
         const g = this.ctx.createGain();
@@ -1005,11 +1067,19 @@ export class AudioEngine {
         osc.start(now);
         osc.stop(now + 0.8);
         this._noiseBurst({ dur: 0.3, freq: 1200, q: 0.6, gain: 0.08 * vol, bus });
+      } else if (kind === 'hurt') {
+        if (!this._ready('ehurt', 250)) return;
+        if (this.playSample('zombie_hurt', { gain: 0.48 * vol, bus, jitter: 0.05 })) return;
+        this._thump({ f0: 145, f1: 58, dur: 0.14, gain: 0.24 * vol, type: 'sawtooth', bus });
+      } else if (kind === 'death') {
+        if (!this._ready('edeath', 300)) return;
+        if (this.playSample('zombie_death', { gain: 0.62 * vol, bus, jitter: 0.04 })) return;
+        this._thump({ f0: 118, f1: 32, dur: 0.32, gain: 0.36 * vol, type: 'sawtooth', bus });
       } else if (kind === 'step') {
         this.playEnemyStep(enemyType, dist, pan);
       } else if (kind === 'attack') {
         if (!this._ready('eattack', 350)) return;
-        // impacto pesado
+        if (this.playSample('zombie_attack', { gain: 0.55 * vol, bus, jitter: 0.04 })) return;
         this._thump({ f0: 120, f1: 38, dur: 0.22, gain: 0.34 * vol, type: 'sawtooth', bus });
         this._noiseBurst({ dur: 0.14, freq: 520, q: 0.7, gain: 0.22 * vol, bus });
         if (enemyType === 'parasite') this.playParasiteScreech();
@@ -1149,6 +1219,126 @@ export class AudioEngine {
       this.playRadioStatic(opening ? 0.35 : 0.18);
     } catch {
       // Ignore
+    }
+  }
+
+  _createRadioChain() {
+    if (this._radioChainIn) return this._radioChainIn;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 340;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2900;
+    lp.Q.value = 1.4;
+    const shaper = this.ctx.createWaveShaper();
+    const samples = 256;
+    const curve = new Float32Array(samples);
+    const k = 18;
+    for (let i = 0; i < samples; i++) {
+      const x = (i * 2) / samples - 1;
+      curve[i] = ((3 + k) * x * 20 * (Math.PI / 180)) / (Math.PI + k * Math.abs(x));
+    }
+    shaper.curve = curve;
+    const out = this.ctx.createGain();
+    out.gain.value = 0.85;
+    hp.connect(lp);
+    lp.connect(shaper);
+    shaper.connect(out);
+    out.connect(this.sfxGain);
+    this._radioChainIn = hp;
+    return hp;
+  }
+
+  stopRadioDialogue() {
+    try {
+      if (this._activeRadioSource) {
+        this._activeRadioSource.onended = null;
+        this._activeRadioSource.stop();
+        this._activeRadioSource = null;
+      }
+      if (this._activeRadioStatic) {
+        this._activeRadioStatic.stop();
+        this._activeRadioStatic = null;
+      }
+    } catch {
+      this._activeRadioSource = null;
+      this._activeRadioStatic = null;
+    }
+  }
+
+  // Radio dialogue player reading from assets/audio/radio/<id>.ogg|.mp3 with silent 404 fallback
+  async playRadioDialogue(id, { forceFetch = false } = {}) {
+    try {
+      if (!this.ensure() || !id) return false;
+      this.stopRadioDialogue();
+      this.playRadioSquelch(true);
+
+      const manifestEntry = this.radioManifest?.voices?.[id];
+      if (!manifestEntry && !forceFetch) {
+        this.playRadioStatic(0.45);
+        return false;
+      }
+
+      let decoded = this.radioBuffers.get(id) || null;
+      if (!decoded) {
+        const candidates = manifestEntry
+          ? [`./assets/audio/radio/${manifestEntry}`]
+          : [`./assets/audio/radio/${id}.ogg`, `./assets/audio/radio/${id}.mp3`];
+        for (const url of candidates) {
+          try {
+            const res = await fetch(url);
+            if (!res.ok) continue;
+            const ab = await res.arrayBuffer();
+            decoded = await this.ctx.decodeAudioData(ab);
+            this.radioBuffers.set(id, decoded);
+            break;
+          } catch {
+            // Silent 404 / decode fallback
+          }
+        }
+      }
+      if (!decoded) {
+        this.playRadioStatic(0.45);
+        return false;
+      }
+
+      const chain = this._createRadioChain();
+      const src = this.ctx.createBufferSource();
+      src.buffer = decoded;
+      src.connect(chain);
+
+      // Subtle background radio static bed during voice transmission
+      const sLen = Math.max(64, Math.floor(this.ctx.sampleRate * Math.min(decoded.duration + 0.2, 8)));
+      const sBuf = this.ctx.createBuffer(1, sLen, this.ctx.sampleRate);
+      const sData = sBuf.getChannelData(0);
+      for (let i = 0; i < sLen; i++) sData[i] = (Math.random() * 2 - 1) * 0.25;
+      const sSrc = this.ctx.createBufferSource();
+      sSrc.buffer = sBuf;
+      sSrc.loop = true;
+      const sBp = this.ctx.createBiquadFilter();
+      sBp.type = 'bandpass';
+      sBp.frequency.value = 1750;
+      sBp.Q.value = 2.0;
+      const sGain = this.ctx.createGain();
+      sGain.gain.value = 0.045;
+      sSrc.connect(sBp);
+      sBp.connect(sGain);
+      sGain.connect(this.sfxGain);
+
+      this._activeRadioSource = src;
+      this._activeRadioStatic = sSrc;
+      src.onended = () => {
+        if (this._activeRadioSource === src) {
+          this.stopRadioDialogue();
+          this.playRadioSquelch(false);
+        }
+      };
+      sSrc.start(this.ctx.currentTime);
+      src.start(this.ctx.currentTime);
+      return true;
+    } catch {
+      return false;
     }
   }
 
