@@ -1,6 +1,10 @@
 {
-  "version": "v16.1",
+  "version": "v16.2",
   "player": null,
+  "playerFbx": "./assets/models/player/player.fbx",
+  "playerTex": "./assets/textures/player/player.png",
+  "playerSource": "Character_23_Firefighter.fbx",
+  "playerRigged": true,
   "defaultPath": "./assets/models/player.glb",
   "industrialProps": "./assets/models/industrial_props.glb",
   "enemies": {

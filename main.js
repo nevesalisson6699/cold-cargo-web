@@ -1,15 +1,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { AudioEngine } from './audio.js?v=10';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=10';
-import { createCharacterTexturePack } from './textures.js?v=10';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { AudioEngine } from './audio.js?v=11';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=11';
+import { createCharacterTexturePack } from './textures.js?v=11';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=10';
-import { createEnemyManager } from './enemies.js?v=10';
+} from './puzzles.js?v=11';
+import { createEnemyManager } from './enemies.js?v=11';
 import {
   createUI,
   loadGraphicsSettings,
@@ -27,9 +29,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=10';
+} from './ui.js?v=11';
 
-console.log('[COLD CARGO] v16.1 — All Rigged Animated Enemies');
+const APP_VERSION = '16.2';
+const APP_BUILD = 11;
+console.log('[COLD CARGO] v16.2 — Protagonista Rigged & Atualização');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -133,8 +137,8 @@ const camera = new THREE.PerspectiveCamera(
 );
 scene.add(camera);
 
-// Flashlight offset ~0.55m forward from camera/shoulder so it NEVER blows out the player's nape
-const flashlight = new THREE.SpotLight(0xfff1d6, 36, 48, Math.PI / 5.4, 0.48, 1.35);
+// Flashlight tuned for crisp bump/texture readability without blowing out nearby surfaces
+const flashlight = new THREE.SpotLight(0xfff0d4, 22, 42, Math.PI / 5.0, 0.62, 1.65);
 flashlight.position.set(0.28, -0.06, -0.58);
 flashlight.target.position.set(0.08, -0.08, -14);
 camera.add(flashlight);
@@ -167,7 +171,8 @@ function applyGraphicsSettings() {
 // ---------------------------------------------------------------------------
 const shootables = [];
 const cameraObstacles = [];
-const shipMap = createShipMap({ THREE, scene, shootables, cameraObstacles });
+const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy?.() || 4);
+const shipMap = createShipMap({ THREE, scene, shootables, cameraObstacles, maxAnisotropy: maxAniso });
 applyGraphicsSettings();
 
 // ---------------------------------------------------------------------------
@@ -309,47 +314,191 @@ addPlayerMesh(rightArmPivot, new THREE.SphereGeometry(0.09, 10, 8), jacketMat, 0
 addPlayerMesh(rightArmPivot, new THREE.CapsuleGeometry(0.068, 0.42, 4, 8), jacketMat, 0, -0.25, 0);
 addPlayerMesh(rightArmPivot, new THREE.SphereGeometry(0.068, 8, 8), bootMat, 0, -0.52, 0);
 
-// Optional GLTFLoader hook (reads manifest.json so missing player.glb NEVER emits a 404 console error)
+// Rigged FBX Protagonist (Character_23_Firefighter.fbx from Rig/Male) + procedural fallback
 let externalPlayerRoot = null;
-async function tryLoadExternalPlayerGLB() {
-  try {
-    const forceGlb = new URLSearchParams(window.location.search).get('glb') === '1';
-    let glbPath = forceGlb ? './assets/models/player.glb' : null;
-    if (!glbPath) {
-      const resp = await fetch('./assets/models/manifest.json', { cache: 'no-cache' });
-      if (!resp.ok) return;
-      const manifest = await resp.json();
-      glbPath = manifest?.player || null;
+let playerFbxTemplate = null;
+let playerFbxRoot = null;
+let playerRig = null;
+let playerAnimSpeed = 0;
+
+const TINY_PNG_DATA_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const pQPitch = new THREE.Quaternion();
+const pQYaw = new THREE.Quaternion();
+const pQRoll = new THREE.Quaternion();
+const pVA = new THREE.Vector3();
+const pVB = new THREE.Vector3();
+
+const PLAYER_BONE_PATTERNS = {
+  hips: /hips/i,
+  spine: /spine$/i,
+  spine1: /spine1$/i,
+  spine2: /spine2$/i,
+  head: /head$/i,
+  leftUpLeg: /leftupleg$/i,
+  leftLeg: /leftleg$/i,
+  rightUpLeg: /rightupleg$/i,
+  rightLeg: /rightleg$/i,
+  leftArm: /leftarm$/i,
+  leftForeArm: /leftforearm$/i,
+  rightArm: /rightarm$/i,
+  rightForeArm: /rightforearm$/i,
+};
+
+function buildPlayerRig(clone) {
+  clone.updateMatrixWorld(true);
+  const rootWorldQuatInv = clone.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const matched = {};
+  let boneCount = 0;
+  clone.traverse((node) => {
+    if (!node.isBone) return;
+    boneCount++;
+    for (const [key, rx] of Object.entries(PLAYER_BONE_PATTERNS)) {
+      if (!matched[key] && rx.test(node.name)) matched[key] = node;
     }
-    if (!glbPath) return;
-    const loader = new GLTFLoader();
-    loader.load(
-      glbPath,
-      (gltf) => {
-        const model = gltf.scene;
-        const box = new THREE.Box3().setFromObject(model);
-        const h = Math.max(0.01, box.max.y - box.min.y);
-        model.scale.setScalar(1.8 / h);
-        model.traverse((node) => {
-          if (node.isMesh) {
-            node.castShadow = true;
-            node.receiveShadow = true;
-          }
-        });
-        externalPlayerRoot = model;
-        playerGroup.add(model);
-        for (const m of proceduralBodyMeshes) m.visible = false;
-      },
-      undefined,
-      () => {
-        // Fallback silently to procedural Cold Fear model
-      }
-    );
-  } catch {
-    // Fallback silently to procedural Cold Fear model
+  });
+  const rig = { hasBones: boneCount > 0 && Boolean(matched.hips), boneCount, entries: [], armDrop: 0.12 };
+  const parentWorldQ = new THREE.Quaternion();
+  const relInv = new THREE.Quaternion();
+  for (const [key, bone] of Object.entries(matched)) {
+    if (bone.parent) bone.parent.getWorldQuaternion(parentWorldQ);
+    else parentWorldQ.identity();
+    relInv.copy(rootWorldQuatInv).multiply(parentWorldQ).invert();
+    const entry = {
+      key,
+      bone,
+      restQuat: bone.quaternion.clone(),
+      restPos: bone.position.clone(),
+      pitchAxis: new THREE.Vector3(1, 0, 0).applyQuaternion(relInv).normalize(),
+      yawAxis: new THREE.Vector3(0, 1, 0).applyQuaternion(relInv).normalize(),
+      rollAxis: new THREE.Vector3(0, 0, 1).applyQuaternion(relInv).normalize(),
+    };
+    rig[key] = entry;
+    rig.entries.push(entry);
+  }
+  if (rig.leftArm && rig.leftForeArm) {
+    rig.leftArm.bone.getWorldPosition(pVA);
+    rig.leftForeArm.bone.getWorldPosition(pVB);
+    const spreadFromDown = Math.atan2(Math.hypot(pVB.x - pVA.x, pVB.z - pVA.z), Math.max(0.001, -(pVB.y - pVA.y)));
+    rig.armDrop = Math.max(0.08, Math.min(0.95, spreadFromDown - 0.16));
+  }
+  return rig;
+}
+
+function setPlayerBoneOffsets(entry, pitchOff = 0, yawOff = 0, rollOff = 0) {
+  if (!entry) return;
+  entry.bone.quaternion.copy(entry.restQuat);
+  if (rollOff !== 0) {
+    pQRoll.setFromAxisAngle(entry.rollAxis, rollOff);
+    entry.bone.quaternion.premultiply(pQRoll);
+  }
+  if (yawOff !== 0) {
+    pQYaw.setFromAxisAngle(entry.yawAxis, yawOff);
+    entry.bone.quaternion.premultiply(pQYaw);
+  }
+  if (pitchOff !== 0) {
+    pQPitch.setFromAxisAngle(entry.pitchAxis, pitchOff);
+    entry.bone.quaternion.premultiply(pQPitch);
   }
 }
-tryLoadExternalPlayerGLB();
+
+function applyPlayerIdlePose(rig) {
+  if (!rig || !rig.hasBones) return;
+  setPlayerBoneOffsets(rig.spine, -0.04, 0, 0);
+  setPlayerBoneOffsets(rig.leftArm, 0.12, 0, rig.armDrop);
+  setPlayerBoneOffsets(rig.rightArm, 0.28, 0, -rig.armDrop);
+  setPlayerBoneOffsets(rig.leftForeArm, 0.36, 0, 0);
+  setPlayerBoneOffsets(rig.rightForeArm, 0.45, 0, 0);
+}
+
+function loadPlayerRiggedFbx() {
+  try {
+    const fbxManager = new THREE.LoadingManager();
+    fbxManager.setURLModifier((url) => (/\.(png|jpe?g|tga|bmp|webp)(\?.*)?$/i.test(url) ? TINY_PNG_DATA_URI : url));
+    const fbxLoader = new FBXLoader(fbxManager);
+    const texLoader = new THREE.TextureLoader();
+    const tex = texLoader.load('./assets/textures/player/player.png?v=11');
+    if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.flipY = true;
+    tex.anisotropy = maxAniso;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+
+    fetch('./assets/models/player/player.fbx?v=11')
+      .then((res) => {
+        if (!res.ok) throw new Error('Player FBX HTTP ' + res.status);
+        return res.arrayBuffer();
+      })
+      .then((buf) => {
+        const origWarn = console.warn;
+        let obj;
+        console.warn = (...args) => {
+          if (typeof args[0] === 'string' && args[0].includes('Vertex has more than 4 skinning weights')) return;
+          origWarn.apply(console, args);
+        };
+        try {
+          obj = fbxLoader.parse(buf, './assets/models/player/');
+        } finally {
+          console.warn = origWarn;
+        }
+
+        const inner = obj;
+        inner.position.set(0, 0, 0);
+        inner.rotation.set(0, Math.PI, 0);
+        inner.scale.set(1, 1, 1);
+
+        const wrapper = new THREE.Group();
+        wrapper.add(inner);
+        inner.traverse((child) => {
+          if (!child.isMesh) return;
+          child.material = new THREE.MeshStandardMaterial({
+            map: tex,
+            color: 0xa8a49e,
+            roughness: 0.92,
+            metalness: 0.0,
+            emissive: 0x000000,
+          });
+          child.castShadow = !child.isSkinnedMesh;
+          child.receiveShadow = true;
+          if (child.isSkinnedMesh) child.frustumCulled = false;
+        });
+
+        const updSkel = (r) => r.traverse((c) => { if (c.isSkinnedMesh && c.skeleton) c.skeleton.update(); });
+        wrapper.updateMatrixWorld(true);
+        updSkel(wrapper);
+        const box = new THREE.Box3().setFromObject(inner);
+        const h = Math.max(0.01, box.max.y - box.min.y);
+        inner.scale.setScalar(1.82 / h);
+        wrapper.updateMatrixWorld(true);
+        updSkel(wrapper);
+        const boxScaled = new THREE.Box3().setFromObject(inner);
+        const center = boxScaled.getCenter(new THREE.Vector3());
+        inner.position.set(-center.x, -boxScaled.min.y, -center.z);
+        wrapper.updateMatrixWorld(true);
+        updSkel(wrapper);
+
+        playerFbxTemplate = wrapper;
+        const clone = SkeletonUtils.clone(wrapper);
+        clone.traverse((child) => {
+          if (!child.isMesh) return;
+          child.material = child.material.clone();
+          child.castShadow = !child.isSkinnedMesh;
+          child.receiveShadow = true;
+          if (child.isSkinnedMesh) child.frustumCulled = false;
+        });
+        playerFbxRoot = clone;
+        playerGroup.add(clone);
+        playerRig = buildPlayerRig(clone);
+        applyPlayerIdlePose(playerRig);
+        for (const m of proceduralBodyMeshes) m.visible = false;
+      })
+      .catch(() => {
+        // Silent fallback to procedural Cold Fear model
+      });
+  } catch {
+    // Silent fallback to procedural Cold Fear model
+  }
+}
+loadPlayerRiggedFbx();
 
 // Weapon aligned so that when rightArmPivot rotates +PI/2 forward, gun barrel points straight along -Z
 const weaponGroup = new THREE.Group();
@@ -468,7 +617,7 @@ function buildPickups() {
     if (spec.type === 'medkit') {
       const box = new THREE.Mesh(
         new THREE.BoxGeometry(0.46, 0.16, 0.34),
-        new THREE.MeshStandardMaterial({ color: 0xe6ecf2, roughness: 0.42, metalness: 0.18 })
+        new THREE.MeshStandardMaterial({ color: 0x9aa6b0, roughness: 0.82, metalness: 0.12 })
       );
       box.position.y = 0.09;
       group.add(box);
@@ -843,6 +992,9 @@ const ui = createUI({
   onOpenExtras: () => openExtras(),
   onCloseExtras: () => closeExtras(),
   onExtrasStep: (dir) => stepExtras(dir),
+  onDismissUpdate: () => {
+    dismissedUpdateKey = pendingUpdateKey;
+  },
   onSkipIntro: () => finishIntro(),
   onResume: () => {
     paused = false;
@@ -937,7 +1089,7 @@ function serializeGameState() {
   }
   const collectedPickups = pickups.filter((p) => p.collected).map((p) => p.id);
   return {
-    version: 'v16.1',
+    version: 'v16.2',
     timestamp: Date.now(),
     difficulty,
     sector: currentSector,
@@ -1212,6 +1364,23 @@ function clearExtrasModel() {
 }
 
 function clonePlayerPreview() {
+  if (playerFbxTemplate) {
+    const clone = SkeletonUtils.clone(playerFbxTemplate);
+    clone.position.set(0, 0, 0);
+    clone.rotation.set(0, Math.PI, 0);
+    clone.scale.set(1, 1, 1);
+    clone.traverse((child) => {
+      if (!child.isMesh) return;
+      child.material = child.material.clone();
+      child.castShadow = !child.isSkinnedMesh;
+      child.receiveShadow = true;
+      if (child.isSkinnedMesh) child.frustumCulled = false;
+    });
+    const rig = buildPlayerRig(clone);
+    applyPlayerIdlePose(rig);
+    return { root: clone, rig, hasFbx: true };
+  }
+
   const clone = playerGroup.clone(true);
   clone.position.set(0, 0, 0);
   clone.rotation.set(0, Math.PI, 0);
@@ -2542,7 +2711,10 @@ function animate(now) {
     }
   }
 
-  // Player animation
+  // Player animation (procedural pivots + rigged Mixamo FBX)
+  const animDt = Math.min(0.05, Math.max(0, dt));
+  const targetAnimSpeed = dodgeTimer > 0 ? 2.2 : moving ? (sprinting ? 1.35 : isAiming ? 0.55 : 0.9) : 0;
+  playerAnimSpeed = THREE.MathUtils.lerp(playerAnimSpeed, targetAnimSpeed, Math.min(1, animDt * 12));
   const legSwing = moving ? Math.sin(walkCycle) * 0.55 : 0;
   leftLegPivot.rotation.x = legSwing;
   rightLegPivot.rotation.x = -legSwing;
@@ -2554,8 +2726,46 @@ function animate(now) {
       : isAiming
       ? Math.PI / 2 + pitch * 0.4 + recoilPitch * 1.4
       : -legSwing * 0.3 + 0.15,
-    Math.min(1, dt * 18)
+    Math.min(1, animDt * 18)
   );
+
+  if (playerRig && playerRig.hasBones) {
+    // Lock horizontal hips root motion so visual stays locked to collider
+    if (playerRig.hips) {
+      const bounce = Math.abs(Math.sin(walkCycle)) * 0.032 * playerAnimSpeed;
+      playerRig.hips.bone.position.set(
+        playerRig.hips.restPos.x,
+        playerRig.hips.restPos.y + bounce,
+        playerRig.hips.restPos.z
+      );
+    }
+    const stride = Math.sin(walkCycle) * (0.04 + 0.52 * playerAnimSpeed);
+    setPlayerBoneOffsets(playerRig.leftUpLeg, stride, 0, 0);
+    setPlayerBoneOffsets(playerRig.rightUpLeg, -stride, 0, 0);
+    setPlayerBoneOffsets(playerRig.leftLeg, -Math.max(0, Math.cos(walkCycle)) * (0.04 + 0.58 * playerAnimSpeed), 0, 0);
+    setPlayerBoneOffsets(playerRig.rightLeg, -Math.max(0, -Math.cos(walkCycle)) * (0.04 + 0.58 * playerAnimSpeed), 0, 0);
+
+    const breath = Math.sin(shipTime * 2.1) * 0.025;
+    const lean = dodgeTimer > 0 ? -0.24 : sprinting ? -0.14 : isAiming ? -0.06 : -0.02;
+    const twist = Math.sin(walkCycle) * 0.08 * playerAnimSpeed;
+    setPlayerBoneOffsets(playerRig.spine, lean + breath, twist, 0);
+    setPlayerBoneOffsets(playerRig.spine1, lean * 0.5 + breath * 0.5, twist * 0.5, 0);
+    setPlayerBoneOffsets(playerRig.head, -lean * 0.35, 0, 0);
+
+    const drop = playerRig.armDrop;
+    const armSwing = Math.sin(walkCycle) * (0.08 + 0.38 * playerAnimSpeed);
+    setPlayerBoneOffsets(playerRig.leftArm, isAiming ? 0.65 : 0.14 - armSwing, 0, drop);
+    setPlayerBoneOffsets(playerRig.leftForeArm, isAiming ? 0.72 : 0.36, 0, 0);
+
+    const slashSin = knifeSwingTimer > 0 ? Math.sin((knifeSwingTimer / 0.25) * Math.PI) : 0;
+    const rightPitch = isAiming
+      ? 1.48 - pitch * 0.7 - recoilPitch * 1.4
+      : slashSin > 0
+      ? 1.15 + slashSin * 0.9
+      : 0.28 + armSwing;
+    setPlayerBoneOffsets(playerRig.rightArm, rightPitch, 0, -drop);
+    setPlayerBoneOffsets(playerRig.rightForeArm, isAiming ? 0.18 : 0.45 + slashSin * 0.3, 0, 0);
+  }
 
   // Timers
   if (fireCooldown > 0) fireCooldown -= dt;
@@ -2715,15 +2925,17 @@ function animate(now) {
 
   // Hide player body meshes if camera pulls closer than 0.75m (keeps flashlight visible!)
   playerMeshHidden = camera.position.distanceTo(tmpCamPivot) < CAM_HIDE_PLAYER_DIST;
+  const usingExternalBody = Boolean(externalPlayerRoot || playerFbxRoot);
   for (let i = 0; i < playerBodyMeshes.length; i++) {
     const m = playerBodyMeshes[i];
-    if (externalPlayerRoot && proceduralBodyMeshes.includes(m)) {
+    if (usingExternalBody && proceduralBodyMeshes.includes(m)) {
       m.visible = false;
     } else {
       m.visible = !playerMeshHidden;
     }
   }
   if (externalPlayerRoot) externalPlayerRoot.visible = !playerMeshHidden;
+  if (playerFbxRoot) playerFbxRoot.visible = !playerMeshHidden;
 
   // Weapon muzzle direction, crosshair alignment & convergent laser
   if (isAiming && !gameOver && !missionComplete) {
@@ -3020,6 +3232,22 @@ Object.defineProperty(window, '__COLD_CARGO__', {
         enemyFbx: enemyManager.getLoadedEnemyTemplates?.() || [],
         enemyTemplates: enemyManager.getTemplateInfo?.() || {},
       },
+      appVersion: APP_VERSION,
+      appBuild: APP_BUILD,
+      updateToastVisible: ui.isUpdateToastVisible?.() || false,
+      playerRig: {
+        loaded: Boolean(playerFbxRoot),
+        hasRig: Boolean(playerRig?.hasBones),
+        boneCount: playerRig?.boneCount || 0,
+        source: 'Character_23_Firefighter.fbx',
+        armDrop: playerRig ? Number(playerRig.armDrop.toFixed(3)) : 0,
+        sampleArmRot: playerRig?.leftArm
+          ? [playerRig.leftArm.bone.quaternion.x, playerRig.leftArm.bone.quaternion.y, playerRig.leftArm.bone.quaternion.z, playerRig.leftArm.bone.quaternion.w].map((n) => Number(n.toFixed(4)))
+          : null,
+        sampleLegRot: playerRig?.leftUpLeg
+          ? [playerRig.leftUpLeg.bone.quaternion.x, playerRig.leftUpLeg.bone.quaternion.y, playerRig.leftUpLeg.bone.quaternion.z, playerRig.leftUpLeg.bone.quaternion.w].map((n) => Number(n.toFixed(4)))
+          : null,
+      },
       extrasOpen,
       creditsOpen: ui.isCreditsOpen?.() || false,
       brightness: graphicsSettings.brightness,
@@ -3048,9 +3276,43 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       };
       snapshot.nextExtras = () => stepExtras(1);
       snapshot.spawnBoss = () => enemyManager.spawnBoss?.(0, 4.2, -52);
+      snapshot.checkForUpdate = () => checkForUpdate();
     }
     return snapshot;
   },
+});
+
+// ---------------------------------------------------------------------------
+// Live Version Checker (checks ./version.json on load, every 60s & tab focus)
+// ---------------------------------------------------------------------------
+let pendingUpdateKey = null;
+let dismissedUpdateKey = null;
+
+async function checkForUpdate() {
+  try {
+    const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (!data || typeof data !== 'object') return false;
+    const remoteVersion = String(data.version || APP_VERSION);
+    const remoteBuild = Number(data.build ?? APP_BUILD);
+    const isNewer = remoteVersion !== APP_VERSION || (Number.isFinite(remoteBuild) && remoteBuild > APP_BUILD);
+    if (!isNewer) return false;
+    const key = `${remoteVersion}#${remoteBuild}`;
+    pendingUpdateKey = key;
+    if (dismissedUpdateKey === key) return false;
+    ui.showUpdateToast?.(remoteVersion);
+    return true;
+  } catch {
+    // Offline or network error — fail silently with zero console noise
+    return false;
+  }
+}
+
+checkForUpdate();
+setInterval(checkForUpdate, 60000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') checkForUpdate();
 });
 
 requestAnimationFrame(animate);

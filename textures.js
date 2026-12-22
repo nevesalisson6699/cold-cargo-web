@@ -1,21 +1,22 @@
-// Procedural cached CanvasTexture generator (256x256, lightweight, zero external assets)
+// Procedural cached CanvasTexture generator (512x512 crisp ship surfaces, zero external assets)
 
-export function createTexturePack(THREE) {
+export function createTexturePack(THREE, maxAnisotropy = 4) {
   const cache = new Map();
+  const aniso = Math.max(1, Math.min(4, maxAnisotropy || 4));
 
-  function makeCanvas(size = 256) {
+  function makeCanvas(size = 512) {
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     return { canvas, ctx: canvas.getContext('2d') };
   }
 
-  function finalize(canvas, { repeatX = 1, repeatY = 1, srgb = false, anisotropy = 4 } = {}) {
+  function finalize(canvas, { repeatX = 1, repeatY = 1, srgb = false, anisotropy = aniso } = {}) {
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(repeatX, repeatY);
-    tex.anisotropy = anisotropy;
+    tex.anisotropy = Math.min(4, anisotropy || aniso);
     if (srgb && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
@@ -26,6 +27,7 @@ export function createTexturePack(THREE) {
     if (cache.has(key)) return cache.get(key);
     const t = baseTex.clone();
     t.repeat.set(rx, ry);
+    t.anisotropy = aniso;
     t.needsUpdate = true;
     cache.set(key, t);
     return t;
@@ -38,51 +40,90 @@ export function createTexturePack(THREE) {
   }
 
   function buildMetalWall() {
-    const S = 256;
+    const S = 512;
     const col = makeCanvas(S);
     const bmp = makeCanvas(S);
     const rgh = makeCanvas(S);
 
-    col.ctx.fillStyle = '#47525e';
+    col.ctx.fillStyle = '#3f4a55';
     col.ctx.fillRect(0, 0, S, S);
     bmp.ctx.fillStyle = '#808080';
     bmp.ctx.fillRect(0, 0, S, S);
-    rgh.ctx.fillStyle = '#b8b8b8';
+    rgh.ctx.fillStyle = '#c8c8c8';
     rgh.ctx.fillRect(0, 0, S, S);
 
-    // Subtle vertical grime streaks
-    for (let i = 0; i < 90; i++) {
+    // Subtle per-plate variation (4x4 steel plates)
+    for (let gy = 0; gy < 4; gy++) {
+      for (let gx = 0; gx < 4; gx++) {
+        const shade = (hash(gx * 7.1 + gy * 13.7) - 0.5) * 14;
+        col.ctx.fillStyle = `rgb(${63 + shade}, ${74 + shade}, ${85 + shade})`;
+        col.ctx.fillRect(gx * 128 + 3, gy * 128 + 3, 122, 122);
+      }
+    }
+
+    // Fine vertical grime streaks & metallic brushing
+    for (let i = 0; i < 240; i++) {
       const x = Math.floor(hash(i) * S);
-      const w = 1 + Math.floor(hash(i + 7) * 6);
-      const h = 40 + Math.floor(hash(i + 13) * 180);
+      const w = 1 + Math.floor(hash(i + 7) * 5);
+      const h = 40 + Math.floor(hash(i + 13) * 260);
       const y = Math.floor(hash(i + 23) * (S - h));
-      const dark = hash(i + 31) > 0.4;
-      col.ctx.fillStyle = dark ? 'rgba(18, 22, 28, 0.14)' : 'rgba(140, 155, 170, 0.08)';
+      const dark = hash(i + 31) > 0.35;
+      col.ctx.fillStyle = dark ? 'rgba(14, 18, 24, 0.16)' : 'rgba(135, 150, 165, 0.08)';
       col.ctx.fillRect(x, y, w, h);
-      rgh.ctx.fillStyle = dark ? 'rgba(230,230,230,0.22)' : 'rgba(110,110,110,0.18)';
+      rgh.ctx.fillStyle = dark ? 'rgba(235,235,235,0.2)' : 'rgba(120,120,120,0.16)';
       rgh.ctx.fillRect(x, y, w, h);
     }
 
-    // Panel seams (2x2 plates)
-    for (const pos of [0, 128]) {
-      col.ctx.fillStyle = '#232a32';
-      col.ctx.fillRect(pos, 0, 3, S);
-      col.ctx.fillRect(0, pos, S, 3);
-      bmp.ctx.fillStyle = '#383838';
-      bmp.ctx.fillRect(pos, 0, 3, S);
-      bmp.ctx.fillRect(0, pos, S, 3);
+    // Fine diagonal scratches
+    col.ctx.strokeStyle = 'rgba(180, 195, 210, 0.18)';
+    bmp.ctx.strokeStyle = '#484848';
+    for (let i = 0; i < 42; i++) {
+      const sx = hash(i * 4.7) * S;
+      const sy = hash(i * 9.1) * S;
+      const len = 14 + hash(i * 2.3) * 34;
+      const ang = (hash(i * 6.9) - 0.5) * 1.4;
+      col.ctx.lineWidth = 1;
+      col.ctx.beginPath();
+      col.ctx.moveTo(sx, sy);
+      col.ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+      col.ctx.stroke();
+      bmp.ctx.lineWidth = 1;
+      bmp.ctx.beginPath();
+      bmp.ctx.moveTo(sx, sy);
+      bmp.ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+      bmp.ctx.stroke();
     }
 
-    // Rivets along seams
-    for (const base of [0, 128]) {
-      for (let t = 14; t < S; t += 24) {
-        for (const [rx, ry] of [[base + 10, t], [base + 120, t], [t, base + 10], [t, base + 120]]) {
-          col.ctx.fillStyle = '#606d7b';
-          col.ctx.fillRect(rx - 2, ry - 2, 4, 4);
-          bmp.ctx.fillStyle = '#dcdcdc';
-          bmp.ctx.fillRect(rx - 2, ry - 2, 4, 4);
-          rgh.ctx.fillStyle = '#686868';
-          rgh.ctx.fillRect(rx - 2, ry - 2, 4, 4);
+    // Crisp beveled plate seams (4x4 grid)
+    for (const pos of [0, 128, 256, 384]) {
+      col.ctx.fillStyle = '#1b2128';
+      col.ctx.fillRect(pos, 0, 4, S);
+      col.ctx.fillRect(0, pos, S, 4);
+      col.ctx.fillStyle = 'rgba(160, 178, 196, 0.22)';
+      col.ctx.fillRect(pos + 4, 0, 2, S);
+      col.ctx.fillRect(0, pos + 4, S, 2);
+      bmp.ctx.fillStyle = '#242424';
+      bmp.ctx.fillRect(pos, 0, 4, S);
+      bmp.ctx.fillRect(0, pos, S, 4);
+      bmp.ctx.fillStyle = '#b4b4b4';
+      bmp.ctx.fillRect(pos + 4, 0, 2, S);
+      bmp.ctx.fillRect(0, pos + 4, S, 2);
+    }
+
+    // Crisp rivets along every plate border
+    for (const base of [0, 128, 256, 384]) {
+      for (let t = 18; t < 120; t += 24) {
+        for (const p of [0, 128, 256, 384]) {
+          for (const [rx, ry] of [[base + 11, p + t], [base + 119, p + t], [p + t, base + 11], [p + t, base + 119]]) {
+            col.ctx.fillStyle = '#20262e';
+            col.ctx.fillRect(rx - 2, ry - 2, 5, 5);
+            col.ctx.fillStyle = '#6f7d8b';
+            col.ctx.fillRect(rx - 1, ry - 1, 3, 3);
+            bmp.ctx.fillStyle = '#ececec';
+            bmp.ctx.fillRect(rx - 2, ry - 2, 4, 4);
+            rgh.ctx.fillStyle = '#626262';
+            rgh.ctx.fillRect(rx - 2, ry - 2, 4, 4);
+          }
         }
       }
     }
@@ -95,67 +136,75 @@ export function createTexturePack(THREE) {
   }
 
   function buildDeckFloor() {
-    const S = 256;
+    const S = 512;
     const col = makeCanvas(S);
     const bmp = makeCanvas(S);
     const rgh = makeCanvas(S);
 
-    col.ctx.fillStyle = '#262f39';
+    col.ctx.fillStyle = '#222b34';
     col.ctx.fillRect(0, 0, S, S);
-    bmp.ctx.fillStyle = '#707070';
+    bmp.ctx.fillStyle = '#6e6e6e';
     bmp.ctx.fillRect(0, 0, S, S);
-    rgh.ctx.fillStyle = '#a0a0a0';
+    rgh.ctx.fillStyle = '#acacac';
     rgh.ctx.fillRect(0, 0, S, S);
 
-    // Diamond-plate bumps
-    for (let y = 8; y < S; y += 16) {
-      for (let x = 8; x < S; x += 16) {
-        const alt = ((x + y) / 16) % 2 === 0;
+    // Crisp diamond-plate tread lugs
+    for (let y = 10; y < S; y += 20) {
+      for (let x = 10; x < S; x += 20) {
+        const alt = ((x + y) / 20) % 2 === 0;
         col.ctx.save();
         col.ctx.translate(x, y);
         col.ctx.rotate(alt ? 0.785 : -0.785);
-        col.ctx.fillStyle = 'rgba(130, 150, 172, 0.22)';
-        col.ctx.fillRect(-4, -1.3, 8, 2.6);
+        col.ctx.fillStyle = 'rgba(130, 148, 168, 0.28)';
+        col.ctx.fillRect(-5, -1.5, 10, 3);
         col.ctx.restore();
 
         bmp.ctx.save();
         bmp.ctx.translate(x, y);
         bmp.ctx.rotate(alt ? 0.785 : -0.785);
-        bmp.ctx.fillStyle = '#d4d4d4';
-        bmp.ctx.fillRect(-4, -1.3, 8, 2.6);
+        bmp.ctx.fillStyle = '#e0e0e0';
+        bmp.ctx.fillRect(-5, -1.5, 10, 3);
         bmp.ctx.restore();
       }
     }
 
-    // Wet rain puddle patches (lower roughness = specular reflections from flashlight/moon)
-    for (let i = 0; i < 10; i++) {
+    // Wet rain puddle patches (subtle dark specular reflections)
+    for (let i = 0; i < 16; i++) {
       const px = hash(i * 3.1) * S;
       const py = hash(i * 5.7) * S;
-      const pr = 18 + hash(i * 9.3) * 34;
-      const g = rgh.ctx.createRadialGradient(px, py, 2, px, py, pr);
-      g.addColorStop(0, 'rgba(28, 28, 28, 0.72)');
-      g.addColorStop(1, 'rgba(120, 120, 120, 0)');
+      const pr = 28 + hash(i * 9.3) * 58;
+      const g = rgh.ctx.createRadialGradient(px, py, 4, px, py, pr);
+      g.addColorStop(0, 'rgba(34, 34, 34, 0.65)');
+      g.addColorStop(1, 'rgba(140, 140, 140, 0)');
       rgh.ctx.fillStyle = g;
       rgh.ctx.beginPath();
       rgh.ctx.arc(px, py, pr, 0, Math.PI * 2);
       rgh.ctx.fill();
 
-      const cg = col.ctx.createRadialGradient(px, py, 2, px, py, pr);
-      cg.addColorStop(0, 'rgba(10, 16, 24, 0.35)');
-      cg.addColorStop(1, 'rgba(10, 16, 24, 0)');
+      const cg = col.ctx.createRadialGradient(px, py, 4, px, py, pr);
+      cg.addColorStop(0, 'rgba(8, 14, 22, 0.34)');
+      cg.addColorStop(1, 'rgba(8, 14, 22, 0)');
       col.ctx.fillStyle = cg;
       col.ctx.beginPath();
       col.ctx.arc(px, py, pr, 0, Math.PI * 2);
       col.ctx.fill();
     }
 
-    // Subtle plate grid
-    col.ctx.strokeStyle = 'rgba(12, 16, 22, 0.65)';
-    col.ctx.lineWidth = 2;
-    col.ctx.strokeRect(1, 1, S - 2, S - 2);
-    bmp.ctx.strokeStyle = '#303030';
-    bmp.ctx.lineWidth = 2;
-    bmp.ctx.strokeRect(1, 1, S - 2, S - 2);
+    // Crisp bolted steel deck plates (2x2)
+    for (const pos of [0, 256]) {
+      col.ctx.fillStyle = '#11161c';
+      col.ctx.fillRect(pos, 0, 5, S);
+      col.ctx.fillRect(0, pos, S, 5);
+      bmp.ctx.fillStyle = '#202020';
+      bmp.ctx.fillRect(pos, 0, 5, S);
+      bmp.ctx.fillRect(0, pos, S, 5);
+      for (const [bx, by] of [[pos + 16, 16], [pos + 240, 16], [pos + 16, 240], [pos + 240, 240], [pos + 16, 272], [pos + 240, 272], [pos + 16, 496], [pos + 240, 496]]) {
+        col.ctx.fillStyle = '#627180';
+        col.ctx.fillRect(bx - 3, by - 3, 6, 6);
+        bmp.ctx.fillStyle = '#f0f0f0';
+        bmp.ctx.fillRect(bx - 3, by - 3, 6, 6);
+      }
+    }
 
     return {
       map: finalize(col.canvas, { srgb: true }),
@@ -165,33 +214,44 @@ export function createTexturePack(THREE) {
   }
 
   function buildInteriorFloor() {
-    const S = 256;
+    const S = 512;
     const col = makeCanvas(S);
     const bmp = makeCanvas(S);
     const rgh = makeCanvas(S);
 
-    col.ctx.fillStyle = '#303841';
+    col.ctx.fillStyle = '#2c343d';
     col.ctx.fillRect(0, 0, S, S);
     bmp.ctx.fillStyle = '#808080';
     bmp.ctx.fillRect(0, 0, S, S);
-    rgh.ctx.fillStyle = '#9c9c9c';
+    rgh.ctx.fillStyle = '#b4b4b4';
     rgh.ctx.fillRect(0, 0, S, S);
 
-    // 4x4 dark industrial floor tiles with subtle grated center band
-    for (let y = 0; y < S; y += 64) {
-      for (let x = 0; x < S; x += 64) {
+    // 4x4 bolted industrial plates with grated center ventilation strips
+    for (let y = 0; y < S; y += 128) {
+      for (let x = 0; x < S; x += 128) {
         const shade = (hash(x * 0.13 + y * 0.37) - 0.5) * 14;
-        col.ctx.fillStyle = `rgb(${48 + shade}, ${56 + shade}, ${65 + shade})`;
-        col.ctx.fillRect(x + 2, y + 2, 60, 60);
-        rgh.ctx.fillStyle = shade > 0 ? '#7f7f7f' : '#b2b2b2';
-        rgh.ctx.fillRect(x + 2, y + 2, 60, 60);
-        bmp.ctx.strokeStyle = '#303030';
-        bmp.ctx.lineWidth = 2;
-        bmp.ctx.strokeRect(x + 1, y + 1, 62, 62);
+        col.ctx.fillStyle = `rgb(${44 + shade}, ${52 + shade}, ${61 + shade})`;
+        col.ctx.fillRect(x + 3, y + 3, 122, 122);
+        rgh.ctx.fillStyle = shade > 0 ? '#989898' : '#c8c8c8';
+        rgh.ctx.fillRect(x + 3, y + 3, 122, 122);
+        bmp.ctx.strokeStyle = '#242424';
+        bmp.ctx.lineWidth = 4;
+        bmp.ctx.strokeRect(x + 2, y + 2, 124, 124);
+
+        // Micro anti-slip ribs
+        for (let ry = y + 20; ry < y + 110; ry += 12) {
+          col.ctx.fillStyle = 'rgba(0,0,0,0.12)';
+          col.ctx.fillRect(x + 18, ry, 92, 2);
+          bmp.ctx.fillStyle = '#5c5c5c';
+          bmp.ctx.fillRect(x + 18, ry, 92, 2);
+        }
+
         // Corner bolts
-        for (const [bx, by] of [[x + 7, y + 7], [x + 57, y + 7], [x + 7, y + 57], [x + 57, y + 57]]) {
-          bmp.ctx.fillStyle = '#dcdcdc';
-          bmp.ctx.fillRect(bx - 2, by - 2, 4, 4);
+        for (const [bx, by] of [[x + 12, y + 12], [x + 116, y + 12], [x + 12, y + 116], [x + 116, y + 116]]) {
+          col.ctx.fillStyle = '#6c7a88';
+          col.ctx.fillRect(bx - 3, by - 3, 6, 6);
+          bmp.ctx.fillStyle = '#ececec';
+          bmp.ctx.fillRect(bx - 3, by - 3, 6, 6);
         }
       }
     }
@@ -204,42 +264,37 @@ export function createTexturePack(THREE) {
   }
 
   function buildContainer() {
-    const S = 256;
+    const S = 512;
     const col = makeCanvas(S);
     const bmp = makeCanvas(S);
 
-    // Neutral light grey so material.color tints each container cleanly
-    col.ctx.fillStyle = '#c8ced4';
+    col.ctx.fillStyle = '#b8bec4';
     col.ctx.fillRect(0, 0, S, S);
     bmp.ctx.fillStyle = '#808080';
     bmp.ctx.fillRect(0, 0, S, S);
 
-    // Corrugated steel ribs
-    for (let x = 0; x < S; x += 16) {
-      col.ctx.fillStyle = 'rgba(255,255,255,0.14)';
-      col.ctx.fillRect(x, 0, 5, S);
-      col.ctx.fillStyle = 'rgba(0,0,0,0.22)';
-      col.ctx.fillRect(x + 8, 0, 5, S);
-
-      bmp.ctx.fillStyle = '#dadada';
-      bmp.ctx.fillRect(x, 0, 6, S);
-      bmp.ctx.fillStyle = '#383838';
-      bmp.ctx.fillRect(x + 8, 0, 6, S);
+    for (let x = 0; x < S; x += 32) {
+      col.ctx.fillStyle = 'rgba(255,255,255,0.13)';
+      col.ctx.fillRect(x, 0, 10, S);
+      col.ctx.fillStyle = 'rgba(0,0,0,0.24)';
+      col.ctx.fillRect(x + 16, 0, 10, S);
+      bmp.ctx.fillStyle = '#e0e0e0';
+      bmp.ctx.fillRect(x, 0, 12, S);
+      bmp.ctx.fillStyle = '#303030';
+      bmp.ctx.fillRect(x + 16, 0, 12, S);
     }
 
-    // Horizontal top/bottom structural frame rails
-    col.ctx.fillStyle = 'rgba(20, 24, 30, 0.35)';
-    col.ctx.fillRect(0, 0, S, 16);
-    col.ctx.fillRect(0, S - 16, S, 16);
-    col.ctx.fillRect(0, 0, 12, S);
-    col.ctx.fillRect(S - 12, 0, 12, S);
+    col.ctx.fillStyle = 'rgba(20, 24, 30, 0.38)';
+    col.ctx.fillRect(0, 0, S, 28);
+    col.ctx.fillRect(0, S - 28, S, 28);
+    col.ctx.fillRect(0, 0, 20, S);
+    col.ctx.fillRect(S - 20, 0, 20, S);
 
-    // Bottom wear/rust speckle
-    for (let i = 0; i < 65; i++) {
+    for (let i = 0; i < 140; i++) {
       const rx = hash(i * 4.3) * S;
-      const ry = S - 4 - hash(i * 8.1) * 42;
-      col.ctx.fillStyle = 'rgba(72, 38, 22, 0.25)';
-      col.ctx.fillRect(rx, ry, 4 + hash(i) * 10, 3 + hash(i + 2) * 8);
+      const ry = S - 6 - hash(i * 8.1) * 78;
+      col.ctx.fillStyle = 'rgba(72, 38, 22, 0.28)';
+      col.ctx.fillRect(rx, ry, 6 + hash(i) * 16, 4 + hash(i + 2) * 12);
     }
 
     return {
@@ -249,41 +304,43 @@ export function createTexturePack(THREE) {
   }
 
   function buildCrate() {
-    const S = 256;
+    const S = 512;
     const col = makeCanvas(S);
     const bmp = makeCanvas(S);
 
-    col.ctx.fillStyle = '#7c603f';
+    col.ctx.fillStyle = '#735739';
     col.ctx.fillRect(0, 0, S, S);
     bmp.ctx.fillStyle = '#808080';
     bmp.ctx.fillRect(0, 0, S, S);
 
-    // Slatted wood planks
-    for (let y = 0; y < S; y += 32) {
+    for (let y = 0; y < S; y += 64) {
       const shade = (hash(y) - 0.5) * 18;
-      col.ctx.fillStyle = `rgb(${124 + shade}, ${96 + shade * 0.8}, ${63 + shade * 0.6})`;
-      col.ctx.fillRect(0, y + 2, S, 28);
-      col.ctx.fillStyle = '#3d2c1b';
-      col.ctx.fillRect(0, y, S, 2);
-      bmp.ctx.fillStyle = '#323232';
-      bmp.ctx.fillRect(0, y, S, 3);
+      col.ctx.fillStyle = `rgb(${115 + shade}, ${87 + shade * 0.8}, ${57 + shade * 0.6})`;
+      col.ctx.fillRect(0, y + 3, S, 58);
+      for (let gy = y + 8; gy < y + 58; gy += 6) {
+        col.ctx.fillStyle = 'rgba(38, 26, 14, 0.16)';
+        col.ctx.fillRect(0, gy, S, 1);
+      }
+      col.ctx.fillStyle = '#362616';
+      col.ctx.fillRect(0, y, S, 4);
+      bmp.ctx.fillStyle = '#282828';
+      bmp.ctx.fillRect(0, y, S, 5);
     }
 
-    // Diagonal brace & border frame
-    col.ctx.strokeStyle = '#5a432a';
-    col.ctx.lineWidth = 22;
-    col.ctx.strokeRect(11, 11, S - 22, S - 22);
+    col.ctx.strokeStyle = '#533d25';
+    col.ctx.lineWidth = 40;
+    col.ctx.strokeRect(20, 20, S - 40, S - 40);
     col.ctx.beginPath();
-    col.ctx.moveTo(20, 20);
-    col.ctx.lineTo(S - 20, S - 20);
+    col.ctx.moveTo(36, 36);
+    col.ctx.lineTo(S - 36, S - 36);
     col.ctx.stroke();
 
-    bmp.ctx.strokeStyle = '#c8c8c8';
-    bmp.ctx.lineWidth = 20;
-    bmp.ctx.strokeRect(10, 10, S - 20, S - 20);
+    bmp.ctx.strokeStyle = '#d0d0d0';
+    bmp.ctx.lineWidth = 36;
+    bmp.ctx.strokeRect(18, 18, S - 36, S - 36);
     bmp.ctx.beginPath();
-    bmp.ctx.moveTo(20, 20);
-    bmp.ctx.lineTo(S - 20, S - 20);
+    bmp.ctx.moveTo(36, 36);
+    bmp.ctx.lineTo(S - 36, S - 36);
     bmp.ctx.stroke();
 
     return {
@@ -358,50 +415,101 @@ export function createTexturePack(THREE) {
   }
 
   function buildRustWall() {
-    const S = 256;
+    const S = 512;
     const col = makeCanvas(S);
     const bmp = makeCanvas(S);
     const rgh = makeCanvas(S);
-    col.ctx.fillStyle = '#384148';
+    col.ctx.fillStyle = '#353e45';
     col.ctx.fillRect(0, 0, S, S);
     bmp.ctx.fillStyle = '#808080';
     bmp.ctx.fillRect(0, 0, S, S);
-    rgh.ctx.fillStyle = '#c8c8c8';
+    rgh.ctx.fillStyle = '#d0d0d0';
     rgh.ctx.fillRect(0, 0, S, S);
 
     // Rust & damp seepage stains along lower & top edges
-    for (let i = 0; i < 65; i++) {
+    for (let i = 0; i < 150; i++) {
       const x = Math.floor(hash(i * 3.3) * S);
-      const w = 6 + Math.floor(hash(i * 5.9) * 20);
-      const h = 30 + Math.floor(hash(i * 7.1) * 140);
-      const fromTop = hash(i * 11.3) > 0.55;
+      const w = 6 + Math.floor(hash(i * 5.9) * 28);
+      const h = 40 + Math.floor(hash(i * 7.1) * 240);
+      const fromTop = hash(i * 11.3) > 0.52;
       const y = fromTop ? 0 : S - h;
       const g = col.ctx.createLinearGradient(0, fromTop ? 0 : S, 0, fromTop ? h : S - h);
-      g.addColorStop(0, hash(i * 2.1) > 0.35 ? 'rgba(92, 46, 26, 0.55)' : 'rgba(20, 28, 30, 0.5)');
+      g.addColorStop(0, hash(i * 2.1) > 0.35 ? 'rgba(92, 44, 24, 0.58)' : 'rgba(18, 25, 28, 0.52)');
       g.addColorStop(1, 'rgba(60, 36, 24, 0)');
       col.ctx.fillStyle = g;
       col.ctx.fillRect(x, y, w, h);
     }
-    // Panel seams & rivets
-    for (const pos of [0, 128]) {
-      col.ctx.fillStyle = '#1b2024';
-      col.ctx.fillRect(pos, 0, 4, S);
-      col.ctx.fillRect(0, pos, S, 4);
-      bmp.ctx.fillStyle = '#2e2e2e';
-      bmp.ctx.fillRect(pos, 0, 4, S);
-      bmp.ctx.fillRect(0, pos, S, 4);
+
+    // Fine pitted flecks & paint chips
+    for (let i = 0; i < 280; i++) {
+      const fx = hash(i * 2.7) * S;
+      const fy = hash(i * 6.3) * S;
+      const fw = 2 + hash(i) * 6;
+      const fh = 2 + hash(i + 5) * 4;
+      col.ctx.fillStyle = hash(i + 9) > 0.5 ? 'rgba(72, 34, 20, 0.42)' : 'rgba(22, 26, 30, 0.35)';
+      col.ctx.fillRect(fx, fy, fw, fh);
+      bmp.ctx.fillStyle = '#4c4c4c';
+      bmp.ctx.fillRect(fx, fy, fw, fh);
     }
-    for (const base of [0, 128]) {
-      for (let t = 16; t < S; t += 28) {
-        for (const [rx, ry] of [[base + 10, t], [base + 118, t]]) {
-          col.ctx.fillStyle = '#55606a';
-          col.ctx.fillRect(rx - 2, ry - 2, 4, 4);
-          bmp.ctx.fillStyle = '#dcdcdc';
-          bmp.ctx.fillRect(rx - 2, ry - 2, 4, 4);
-          rgh.ctx.fillStyle = '#686868';
-          rgh.ctx.fillRect(rx - 2, ry - 2, 4, 4);
+
+    // Crisp riveted plate seams (4x4)
+    for (const pos of [0, 128, 256, 384]) {
+      col.ctx.fillStyle = '#181d21';
+      col.ctx.fillRect(pos, 0, 5, S);
+      col.ctx.fillRect(0, pos, S, 5);
+      bmp.ctx.fillStyle = '#242424';
+      bmp.ctx.fillRect(pos, 0, 5, S);
+      bmp.ctx.fillRect(0, pos, S, 5);
+    }
+    for (const base of [0, 128, 256, 384]) {
+      for (let t = 18; t < 120; t += 24) {
+        for (const p of [0, 128, 256, 384]) {
+          for (const [rx, ry] of [[base + 12, p + t], [base + 118, p + t]]) {
+            col.ctx.fillStyle = '#55606a';
+            col.ctx.fillRect(rx - 2, ry - 2, 4, 4);
+            bmp.ctx.fillStyle = '#ececec';
+            bmp.ctx.fillRect(rx - 2, ry - 2, 4, 4);
+            rgh.ctx.fillStyle = '#626262';
+            rgh.ctx.fillRect(rx - 2, ry - 2, 4, 4);
+          }
         }
       }
+    }
+    return {
+      map: finalize(col.canvas, { srgb: true }),
+      bumpMap: finalize(bmp.canvas),
+      roughnessMap: finalize(rgh.canvas),
+    };
+  }
+
+  function buildMattressFabric() {
+    const S = 256;
+    const col = makeCanvas(S);
+    const bmp = makeCanvas(S);
+    const rgh = makeCanvas(S);
+    col.ctx.fillStyle = '#596166';
+    col.ctx.fillRect(0, 0, S, S);
+    bmp.ctx.fillStyle = '#808080';
+    bmp.ctx.fillRect(0, 0, S, S);
+    rgh.ctx.fillStyle = '#e6e6e6';
+    rgh.ctx.fillRect(0, 0, S, S);
+    // Quilted seam lines
+    col.ctx.strokeStyle = 'rgba(30, 34, 38, 0.45)';
+    bmp.ctx.strokeStyle = '#383838';
+    col.ctx.lineWidth = 2;
+    bmp.ctx.lineWidth = 3;
+    for (let i = -S; i < S * 2; i += 32) {
+      col.ctx.beginPath(); col.ctx.moveTo(i, 0); col.ctx.lineTo(i + S, S); col.ctx.stroke();
+      col.ctx.beginPath(); col.ctx.moveTo(i + S, 0); col.ctx.lineTo(i, S); col.ctx.stroke();
+      bmp.ctx.beginPath(); bmp.ctx.moveTo(i, 0); bmp.ctx.lineTo(i + S, S); bmp.ctx.stroke();
+      bmp.ctx.beginPath(); bmp.ctx.moveTo(i + S, 0); bmp.ctx.lineTo(i, S); bmp.ctx.stroke();
+    }
+    for (let i = 0; i < 40; i++) {
+      const gx = hash(i * 4.1) * S;
+      const gy = hash(i * 7.3) * S;
+      const gr = 10 + hash(i * 2.9) * 26;
+      col.ctx.fillStyle = 'rgba(34, 28, 22, 0.24)';
+      col.ctx.beginPath(); col.ctx.arc(gx, gy, gr, 0, Math.PI * 2); col.ctx.fill();
     }
     return {
       map: finalize(col.canvas, { srgb: true }),
@@ -413,6 +521,7 @@ export function createTexturePack(THREE) {
   return {
     metalWall: buildMetalWall(),
     rustWall: buildRustWall(),
+    mattressFabric: buildMattressFabric(),
     wireMesh: buildWireMesh(),
     deckFloor: buildDeckFloor(),
     interiorFloor: buildInteriorFloor(),

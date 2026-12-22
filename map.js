@@ -4,8 +4,8 @@
 // Level 2 (Y=8.4): Captain's Bridge / Passadiço (Panoramic windows, Helm, Console, Distress Radio)
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { WORLD_OBJECT_SPECS } from './puzzles.js?v=10';
-import { createTexturePack } from './textures.js?v=10';
+import { WORLD_OBJECT_SPECS } from './puzzles.js?v=11';
+import { createTexturePack } from './textures.js?v=11';
 
 export const MAP_BOUNDS = { minX: -22, maxX: 22, minZ: -64, maxZ: 34 };
 export const LEVEL_HEIGHTS = [0.0, 4.2, 8.4];
@@ -39,7 +39,7 @@ export function isIndoorsAt(x, z, y = 0) {
   return false;
 }
 
-export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
+export function createShipMap({ THREE, scene, shootables, cameraObstacles, maxAnisotropy = 4 }) {
   const colliders = [];
   const floors = [];
   const ramps = [];
@@ -164,91 +164,161 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     }
   }
 
-  const texPack = createTexturePack(THREE);
+  const texPack = createTexturePack(THREE, maxAnisotropy);
+  const aniso = Math.max(1, Math.min(4, maxAnisotropy || 4));
+  const tiledMatCache = new Map();
 
-  // Shared cached materials
-  const deckMat = new THREE.MeshStandardMaterial({
-    color: 0xa0b0c2,
-    map: texPack.cloneRepeat(texPack.deckFloor.map, 10, 20),
-    bumpMap: texPack.cloneRepeat(texPack.deckFloor.bumpMap, 10, 20),
-    bumpScale: 0.045,
-    roughnessMap: texPack.cloneRepeat(texPack.deckFloor.roughnessMap, 10, 20),
-    roughness: 0.72,
-    metalness: 0.42,
-  });
-  const interiorFloorMat = new THREE.MeshStandardMaterial({
-    color: 0xadb8c2,
-    map: texPack.cloneRepeat(texPack.interiorFloor.map, 8, 8),
-    bumpMap: texPack.cloneRepeat(texPack.interiorFloor.bumpMap, 8, 8),
-    bumpScale: 0.04,
-    roughnessMap: texPack.cloneRepeat(texPack.interiorFloor.roughnessMap, 8, 8),
-    roughness: 0.76,
-    metalness: 0.42,
-  });
-  const hullMat = new THREE.MeshStandardMaterial({ color: 0x182028, roughness: 0.88, metalness: 0.28 });
-  const rustWallMat = new THREE.MeshStandardMaterial({
-    color: 0xa8b2b8,
-    map: texPack.cloneRepeat(texPack.rustWall.map, 3, 1),
-    bumpMap: texPack.cloneRepeat(texPack.rustWall.bumpMap, 3, 1),
-    bumpScale: 0.055,
-    roughnessMap: texPack.cloneRepeat(texPack.rustWall.roughnessMap, 3, 1),
-    roughness: 0.88,
-    metalness: 0.28,
-  });
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: 0xb2bec9,
-    map: texPack.cloneRepeat(texPack.metalWall.map, 3, 1),
-    bumpMap: texPack.cloneRepeat(texPack.metalWall.bumpMap, 3, 1),
-    bumpScale: 0.045,
-    roughness: 0.82,
-    metalness: 0.32,
-  });
-  const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x2a333b, roughness: 0.9, metalness: 0.2 });
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x6f7f8f, roughness: 0.42, metalness: 0.68 });
+  function getTiledMaterial(baseKey, rx, ry) {
+    const crx = Math.max(1, Math.round(rx));
+    const cry = Math.max(1, Math.round(ry));
+    const key = `${baseKey}:${crx}:${cry}`;
+    if (tiledMatCache.has(key)) return tiledMatCache.get(key);
+    let mat;
+    if (baseKey === 'deckFloor') {
+      mat = new THREE.MeshStandardMaterial({
+        color: 0x8f9aa6,
+        map: texPack.cloneRepeat(texPack.deckFloor.map, crx, cry),
+        bumpMap: texPack.cloneRepeat(texPack.deckFloor.bumpMap, crx, cry),
+        bumpScale: 0.055,
+        roughnessMap: texPack.cloneRepeat(texPack.deckFloor.roughnessMap, crx, cry),
+        roughness: 0.84,
+        metalness: 0.36,
+      });
+    } else if (baseKey === 'interiorFloor') {
+      mat = new THREE.MeshStandardMaterial({
+        color: 0x909aa2,
+        map: texPack.cloneRepeat(texPack.interiorFloor.map, crx, cry),
+        bumpMap: texPack.cloneRepeat(texPack.interiorFloor.bumpMap, crx, cry),
+        bumpScale: 0.05,
+        roughnessMap: texPack.cloneRepeat(texPack.interiorFloor.roughnessMap, crx, cry),
+        roughness: 0.86,
+        metalness: 0.34,
+      });
+    } else if (baseKey === 'rustWall') {
+      mat = new THREE.MeshStandardMaterial({
+        color: 0x8e969c,
+        map: texPack.cloneRepeat(texPack.rustWall.map, crx, cry),
+        bumpMap: texPack.cloneRepeat(texPack.rustWall.bumpMap, crx, cry),
+        bumpScale: 0.06,
+        roughnessMap: texPack.cloneRepeat(texPack.rustWall.roughnessMap, crx, cry),
+        roughness: 0.9,
+        metalness: 0.22,
+      });
+    } else {
+      mat = new THREE.MeshStandardMaterial({
+        color: 0x929da6,
+        map: texPack.cloneRepeat(texPack.metalWall.map, crx, cry),
+        bumpMap: texPack.cloneRepeat(texPack.metalWall.bumpMap, crx, cry),
+        bumpScale: 0.05,
+        roughnessMap: texPack.cloneRepeat(texPack.metalWall.roughnessMap, crx, cry),
+        roughness: 0.88,
+        metalness: 0.26,
+      });
+    }
+    tiledMatCache.set(key, mat);
+    return mat;
+  }
+
+  // Shared cached materials (matte & industrial — zero white glare under flashlight)
+  const deckMat = getTiledMaterial('deckFloor', 10, 20);
+  const interiorFloorMat = getTiledMaterial('interiorFloor', 8, 8);
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x182028, roughness: 0.9, metalness: 0.24 });
+  const rustWallMat = getTiledMaterial('rustWall', 3, 1);
+  const wallMat = getTiledMaterial('metalWall', 3, 1);
+  const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x2a333b, roughness: 0.92, metalness: 0.18 });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x5c6b78, roughness: 0.6, metalness: 0.56 });
   const wireRailMat = new THREE.MeshStandardMaterial({
     map: texPack.cloneRepeat(texPack.wireMesh.map, 6, 1),
     transparent: true,
     side: THREE.DoubleSide,
-    roughness: 0.5,
-    metalness: 0.6,
+    roughness: 0.58,
+    metalness: 0.52,
     depthWrite: false,
   });
-  const pipeMat = new THREE.MeshStandardMaterial({ color: 0x627382, roughness: 0.4, metalness: 0.72 });
-  const rustPipeMat = new THREE.MeshStandardMaterial({ color: 0x764b34, roughness: 0.72, metalness: 0.4 });
+  const pipeMat = new THREE.MeshStandardMaterial({ color: 0x52616e, roughness: 0.54, metalness: 0.64 });
+  const rustPipeMat = new THREE.MeshStandardMaterial({ color: 0x69422e, roughness: 0.8, metalness: 0.34 });
   const ductMat = new THREE.MeshStandardMaterial({
-    color: 0x566472,
+    color: 0x4b5763,
     map: texPack.duct.map,
     bumpMap: texPack.duct.bumpMap,
-    bumpScale: 0.035,
-    roughness: 0.58,
-    metalness: 0.58,
+    bumpScale: 0.04,
+    roughness: 0.72,
+    metalness: 0.45,
   });
   const crateMat = new THREE.MeshStandardMaterial({
-    color: 0xd0c2b0,
+    color: 0xb0a08c,
     map: texPack.crate.map,
     bumpMap: texPack.crate.bumpMap,
-    bumpScale: 0.05,
-    roughness: 0.84,
-    metalness: 0.1,
+    bumpScale: 0.055,
+    roughness: 0.9,
+    metalness: 0.06,
   });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x3b4856, map: texPack.metalWall.map, roughness: 0.58, metalness: 0.52 });
-  const cryoTankMat = new THREE.MeshStandardMaterial({ color: 0xc2d3e2, map: texPack.metalWall.map, roughness: 0.36, metalness: 0.66 });
-  const cryoRingMat = new THREE.MeshStandardMaterial({ color: 0x3a4c5e, roughness: 0.46, metalness: 0.74 });
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0x35424e,
+    map: texPack.metalWall.map,
+    bumpMap: texPack.metalWall.bumpMap,
+    bumpScale: 0.035,
+    roughness: 0.84,
+    metalness: 0.42,
+  });
+  const darkMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x263038,
+    map: texPack.metalWall.map,
+    bumpMap: texPack.metalWall.bumpMap,
+    bumpScale: 0.04,
+    roughness: 0.88,
+    metalness: 0.38,
+  });
+  const handleMat = new THREE.MeshStandardMaterial({ color: 0x6f7d89, roughness: 0.48, metalness: 0.7 });
+  const cryoTankMat = new THREE.MeshStandardMaterial({
+    color: 0x7a8d9c,
+    map: texPack.metalWall.map,
+    bumpMap: texPack.metalWall.bumpMap,
+    bumpScale: 0.03,
+    roughness: 0.62,
+    metalness: 0.55,
+  });
+  const cryoRingMat = new THREE.MeshStandardMaterial({ color: 0x344352, roughness: 0.54, metalness: 0.68 });
   const hazardMat = new THREE.MeshBasicMaterial({ map: texPack.cloneRepeat(texPack.hazard.map, 4, 1), transparent: true, opacity: 0.8 });
-  const fluorMat = new THREE.MeshBasicMaterial({ color: 0x86e8cf });
+  const fluorMat = new THREE.MeshBasicMaterial({ color: 0x7cdcc4 });
   const amberGlowMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
   const redGlowMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
   const cryoGlowMat = new THREE.MeshBasicMaterial({ color: 0x5cc8ff });
-  const bunkMat = new THREE.MeshStandardMaterial({ color: 0x3c4a58, roughness: 0.78, metalness: 0.25 });
-  const mattressMat = new THREE.MeshStandardMaterial({ color: 0x737d85, roughness: 0.94, metalness: 0.02 });
+  const bunkMat = new THREE.MeshStandardMaterial({
+    color: 0x36424d,
+    map: texPack.metalWall.map,
+    roughness: 0.86,
+    metalness: 0.25,
+  });
+  const mattressMat = new THREE.MeshStandardMaterial({
+    color: 0x6a7378,
+    map: texPack.mattressFabric.map,
+    bumpMap: texPack.mattressFabric.bumpMap,
+    bumpScale: 0.032,
+    roughnessMap: texPack.mattressFabric.roughnessMap,
+    roughness: 0.94,
+    metalness: 0.02,
+  });
+  const pillowMat = new THREE.MeshStandardMaterial({
+    color: 0x596266,
+    map: texPack.mattressFabric.map,
+    roughness: 0.95,
+    metalness: 0.0,
+  });
   const bloodStainMat = new THREE.MeshBasicMaterial({ color: 0x4d1012, transparent: true, opacity: 0.78, depthWrite: false });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x6ea8c9, transparent: true, opacity: 0.24, roughness: 0.1, metalness: 0.8, side: THREE.DoubleSide });
   const screenCyanMat = new THREE.MeshBasicMaterial({ color: 0x2ec4e8 });
   const screenGreenMat = new THREE.MeshBasicMaterial({ color: 0x38d964 });
 
-  // Helpers
+  // Helpers (with proportional UV repeats so long corridors & wide slabs stay crisp)
   function addFloor(cx, cz, w, d, y = 0, mat = interiorFloorMat, registerZone = true) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), mat);
+    let resolvedMat = mat;
+    if (mat === deckMat) {
+      resolvedMat = getTiledMaterial('deckFloor', Math.max(1, w / 3.4), Math.max(1, d / 3.4));
+    } else if (mat === interiorFloorMat) {
+      resolvedMat = getTiledMaterial('interiorFloor', Math.max(1, w / 3.2), Math.max(1, d / 3.2));
+    }
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), resolvedMat);
     m.position.set(cx, y - 0.12, cz);
     m.receiveShadow = true;
     shootables.push(m);
@@ -259,7 +329,14 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   }
 
   function addWall(cx, cz, w, h, d, yBase = 0, mat = rustWallMat, collide = true) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    let resolvedMat = mat;
+    const span = Math.max(w, d);
+    if (mat === rustWallMat) {
+      resolvedMat = getTiledMaterial('rustWall', Math.max(1, span / 3.2), Math.max(1, h / 3.2));
+    } else if (mat === wallMat) {
+      resolvedMat = getTiledMaterial('metalWall', Math.max(1, span / 3.2), Math.max(1, h / 3.2));
+    }
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), resolvedMat);
     m.position.set(cx, yBase + h / 2, cz);
     m.castShadow = true;
     m.receiveShadow = true;
@@ -268,6 +345,47 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
     scene.add(m);
     if (collide) addBoxCollider(cx, cz, w, d, yBase - 0.2, yBase + h + 0.15);
     return m;
+  }
+
+  function addIndustrialCabinet(x, y, z, w = 1.0, h = 1.85, d = 0.52, rotY = 0, medical = false) {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.rotation.y = rotY;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), darkMetalMat);
+    body.position.y = h / 2;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    g.add(body);
+    // Double recessed doors + vertical seam + metal handles + vent slats
+    const doorW = w * 0.44;
+    for (const sx of [-1, 1]) {
+      const door = new THREE.Mesh(new THREE.BoxGeometry(doorW, h - 0.16, 0.04), steelMat);
+      door.position.set(sx * (w * 0.24), h / 2, d / 2 + 0.01);
+      g.add(door);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.18, 0.04), handleMat);
+      handle.position.set(sx * 0.07, h * 0.52, d / 2 + 0.04);
+      g.add(handle);
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(doorW * 0.72, 0.14, 0.02), ductMat);
+      vent.position.set(sx * (w * 0.24), h * 0.8, d / 2 + 0.03);
+      g.add(vent);
+    }
+    if (medical) {
+      const badgeBg = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.28, 0.025),
+        new THREE.MeshStandardMaterial({ color: 0x2a3138, roughness: 0.9 })
+      );
+      badgeBg.position.set(0, h * 0.78, d / 2 + 0.03);
+      g.add(badgeBg);
+      const crossMat = new THREE.MeshStandardMaterial({ color: 0x9e2424, roughness: 0.85 });
+      const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.055, 0.03), crossMat);
+      c1.position.set(0, h * 0.78, d / 2 + 0.04);
+      g.add(c1);
+      const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.18, 0.03), crossMat);
+      c2.position.set(0, h * 0.78, d / 2 + 0.04);
+      g.add(c2);
+    }
+    scene.add(g);
+    return g;
   }
 
   function addProp(geo, mat, x, y, z, rotX = 0, rotY = 0, rotZ = 0) {
@@ -690,32 +808,45 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
   addSign('C: MÁQUINAS', 1.98, 3.22, -17, -Math.PI / 2, '#ff6b6b');
   addSign('▲ CONVÉS', 0, 3.15, -21.2, 0, '#38d964');
 
-  // --- Enfermaria props (stretchers, medicine cabinets, blood stain) ---
+  // --- Enfermaria props (detailed stretchers, dark medical cabinets, blood stain) ---
   for (const sz of [6.4, 11.4]) {
-    addProp(new THREE.BoxGeometry(2.0, 0.12, 0.8), steelMat, -8.5, 0.72, sz);
+    addProp(new THREE.BoxGeometry(2.0, 0.12, 0.8), darkMetalMat, -8.5, 0.72, sz);
     addProp(new THREE.BoxGeometry(1.9, 0.1, 0.72), mattressMat, -8.5, 0.82, sz);
+    addProp(new THREE.BoxGeometry(0.32, 0.08, 0.56), pillowMat, -9.22, 0.9, sz);
     for (const dx of [-0.8, 0.8]) addProp(new THREE.BoxGeometry(0.08, 0.7, 0.08), railMat, -8.5 + dx, 0.35, sz);
+    for (const rz of [-0.41, 0.41]) addProp(new THREE.BoxGeometry(1.92, 0.05, 0.04), handleMat, -8.5, 0.92, sz + rz);
   }
-  addProp(new THREE.BoxGeometry(1.2, 1.8, 0.5), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.45 }), -10.8, 0.9, 9.0);
+  addIndustrialCabinet(-10.8, 0, 9.0, 1.25, 1.88, 0.52, Math.PI / 2, true);
   addProp(new THREE.CircleGeometry(0.95, 10), bloodStainMat, -5.8, 0.02, 7.6, -Math.PI / 2);
   addFluorTube(-7.2, 3.42, 9.0, 2.2, 'x');
 
-  // --- Cozinha / Refeitório props (central steel table, counters, shelves, hanging pots) ---
-  addProp(new THREE.BoxGeometry(4.2, 0.12, 1.4), steelMat, 7.2, 0.78, 9.0);
-  for (const dx of [-1.8, 1.8]) addProp(new THREE.BoxGeometry(0.12, 0.78, 1.1), railMat, 7.2 + dx, 0.39, 9.0);
-  addProp(new THREE.BoxGeometry(1.1, 0.92, 6.2), steelMat, 11.0, 0.46, 9.0);
-  addProp(new THREE.BoxGeometry(0.55, 0.1, 4.8), steelMat, 11.3, 1.95, 9.0);
+  // --- Cozinha / Refeitório props (detailed steel table, counters w/ doors, shelves, hanging pots) ---
+  addProp(new THREE.BoxGeometry(4.2, 0.12, 1.4), darkMetalMat, 7.2, 0.78, 9.0);
+  addProp(new THREE.BoxGeometry(4.1, 0.04, 1.32), steelMat, 7.2, 0.84, 9.0);
+  for (const dx of [-1.8, 1.8]) {
+    addProp(new THREE.BoxGeometry(0.12, 0.78, 1.1), railMat, 7.2 + dx, 0.39, 9.0);
+  }
+  addProp(new THREE.BoxGeometry(3.6, 0.07, 0.12), railMat, 7.2, 0.28, 9.0);
+  addIndustrialCabinet(11.0, 0, 9.0, 6.2, 0.92, 1.1, -Math.PI / 2, false);
+  addProp(new THREE.BoxGeometry(0.55, 0.1, 4.8), darkMetalMat, 11.3, 1.95, 9.0);
   addProp(new THREE.CylinderGeometry(0.22, 0.18, 0.3, 8), pipeMat, 10.9, 1.08, 7.4);
   addProp(new THREE.CircleGeometry(0.75, 10), bloodStainMat, 5.4, 0.02, 11.2, -Math.PI / 2);
   addFluorTube(7.2, 3.42, 9.0, 2.2, 'x');
 
-  // --- 4 Individual Crew Cabins (bunks, lockers, flickering bulbs) ---
+  // --- 4 Individual Crew Cabins (detailed bunks, industrial lockers, flickering bulbs) ---
   for (const [side, cz] of [[-1, 0], [1, 0], [-1, -8], [1, -8]]) {
     const bx = side * 10.2;
     addProp(new THREE.BoxGeometry(1.2, 0.18, 2.1), bunkMat, bx, 0.52, cz - 1.2);
     addProp(new THREE.BoxGeometry(1.05, 0.14, 1.95), mattressMat, bx, 0.66, cz - 1.2);
+    addProp(new THREE.BoxGeometry(0.78, 0.08, 0.32), pillowMat, bx, 0.76, cz - 1.9);
     addProp(new THREE.BoxGeometry(1.2, 0.16, 2.1), bunkMat, bx, 1.65, cz - 1.2);
-    addProp(new THREE.BoxGeometry(0.7, 1.9, 0.9), steelMat, bx, 0.95, cz + 2.2);
+    addProp(new THREE.BoxGeometry(1.05, 0.12, 1.95), mattressMat, bx, 1.77, cz - 1.2);
+    for (const px of [-0.56, 0.56]) {
+      for (const pz of [-2.2, -0.2]) {
+        addProp(new THREE.BoxGeometry(0.07, 1.88, 0.07), railMat, bx + px, 0.94, cz + pz);
+      }
+    }
+    addIndustrialCabinet(bx, 0, cz + 2.2, 0.92, 1.92, 0.58, side === -1 ? Math.PI / 2 : -Math.PI / 2, false);
     addFlickerBeacon(side * 6.4, 3.25, cz, 0xff9f1c, Math.abs(cz) + side, 2.6 + Math.abs(side));
   }
 
@@ -876,9 +1007,12 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
               child.receiveShadow = true;
               const mats = Array.isArray(child.material) ? child.material : [child.material];
               for (const mat of mats) {
-                if (mat?.map) mat.map.anisotropy = 4;
-                if (mat?.normalMap) mat.normalMap.anisotropy = 4;
-                if (mat?.roughnessMap) mat.roughnessMap.anisotropy = 4;
+                if (mat?.map) mat.map.anisotropy = aniso;
+                if (mat?.normalMap) mat.normalMap.anisotropy = aniso;
+                if (mat?.roughnessMap) mat.roughnessMap.anisotropy = aniso;
+                if (mat && typeof mat.roughness === 'number') {
+                  mat.roughness = Math.max(0.75, mat.roughness);
+                }
               }
             });
 
@@ -911,6 +1045,12 @@ export function createShipMap({ THREE, scene, shootables, cameraObstacles }) {
           // Enfermaria & Cozinha (Level 0, Y=0)
           placeGlbProp('Metal_cabinet_2', -11.0, 0, 12.2, 1.9, Math.PI / 2);
           placeGlbProp('Metal_cabinet_1', 10.6, 0, 12.2, 1.9, -Math.PI / 2);
+          placeGlbProp('Box_wood', 4.6, 0, 12.4, 0.9, 0.2);
+          placeGlbProp('Barrel_2', 10.8, 0, 5.4, 1.0, 0.5);
+
+          // Cabines (Level 0, Y=0)
+          placeGlbProp('Metal_cabinet_2', -10.6, 0, -5.4, 1.85, Math.PI / 2);
+          placeGlbProp('Metal_cabinet_1', 10.6, 0, -5.4, 1.85, -Math.PI / 2);
 
           // Convés Superior & Proa (Level 1, Y=4.2)
           placeGlbProp('Liquid_reservoir_1', 15.5, Y1, 6.0, 3.2, 0);

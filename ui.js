@@ -1,7 +1,7 @@
 // UI & Modal Manager: Start Menu, Pause, Remappable Controls, Audio/Graphics Settings,
 // Inventory, Safe Keypad, Fuse Panel, HUD, Game Over, Mission Complete & Local Records
 
-import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=10';
+import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=11';
 
 const GFX_STORAGE_KEY = 'cold_cargo_gfx_v1';
 const CONTROLS_STORAGE_KEY = 'cold_cargo_controls_v1';
@@ -353,6 +353,7 @@ export function createUI({
   onOpenExtras,
   onCloseExtras,
   onExtrasStep,
+  onDismissUpdate,
   onResume,
   onRestart,
   onReturnToMenu,
@@ -396,6 +397,40 @@ export function createUI({
   const elExtrasCounter = document.getElementById('extras-counter');
 
   const elCreditsOverlay = document.getElementById('credits-overlay');
+  const elUpdateToast = document.getElementById('update-toast');
+  const elUpdateToastText = document.getElementById('update-toast-text');
+  const elBtnUpdateReload = document.getElementById('btn-update-reload');
+  const elBtnUpdateDismiss = document.getElementById('btn-update-dismiss');
+
+  function showUpdateToast(remoteVersion) {
+    if (!elUpdateToast) return;
+    if (elUpdateToastText) {
+      elUpdateToastText.textContent = `Nova versão disponível (v${remoteVersion})`;
+    }
+    elUpdateToast.classList.remove('hidden');
+  }
+
+  function hideUpdateToast() {
+    elUpdateToast?.classList.add('hidden');
+  }
+
+  function isUpdateToastVisible() {
+    return elUpdateToast ? !elUpdateToast.classList.contains('hidden') : false;
+  }
+
+  elBtnUpdateReload?.addEventListener('click', () => {
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.set('_upd', String(Date.now()));
+      window.location.replace(u.toString());
+    } catch {
+      window.location.reload();
+    }
+  });
+  elBtnUpdateDismiss?.addEventListener('click', () => {
+    hideUpdateToast();
+    onDismissUpdate?.();
+  });
 
   const elInventoryModal = document.getElementById('inventory-modal');
   const elInventoryGrid = document.getElementById('inventory-grid');
@@ -1493,6 +1528,9 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     isCreditsOpen,
     isPauseOpen,
     isModalOpen,
+    showUpdateToast,
+    hideUpdateToast,
+    isUpdateToastVisible,
     setDamageVignette,
     showHitmarker,
     showFeedback,
