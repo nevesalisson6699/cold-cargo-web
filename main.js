@@ -2,16 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AudioEngine } from './audio.js?v=12';
-import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=12';
-import { createCharacterTexturePack } from './textures.js?v=12';
+import { AudioEngine } from './audio.js?v=13';
+import { SECTORS, getSectorAt, isIndoorsAt, getFloorLevel, createShipMap } from './map.js?v=13';
+import { createCharacterTexturePack } from './textures.js?v=13';
 import {
   ITEM_DEFS,
   FUSE_SEQUENCE,
   createWorldItemSpecs,
   WORLD_OBJECT_SPECS,
-} from './puzzles.js?v=12';
-import { createEnemyManager } from './enemies.js?v=12';
+} from './puzzles.js?v=13';
+import { createEnemyManager } from './enemies.js?v=13';
+import { createGamepadManager } from './gamepad.js?v=13';
 import {
   createUI,
   loadGraphicsSettings,
@@ -29,11 +30,11 @@ import {
   saveSlotData,
   deleteSlotData,
   getLatestSaveSlot,
-} from './ui.js?v=12';
+} from './ui.js?v=13';
 
-const APP_VERSION = '16.3';
-const APP_BUILD = 12;
-console.log('[COLD CARGO] v16.3 — Animações Motion-Capture');
+const APP_VERSION = '16.4';
+const APP_BUILD = 13;
+console.log('[COLD CARGO] v16.4 — Suporte a Controle / Gamepad');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -1063,7 +1064,10 @@ const weaponAmmo = {
 };
 let reloadTotal = RELOAD_TIME;
 let leftHeld = false;
+let gamepadFireHeld = false;
 let knifeSwingTimer = 0;
+let mouseAiming = false;
+let gamepadAiming = false;
 let isAiming = false;
 let isReloading = false;
 let reloadTimer = 0;
@@ -1775,6 +1779,9 @@ function resetGame() {
   ammo = MAX_AMMO;
   reserveAmmo = INITIAL_RESERVE_AMMO;
   resetWeapons();
+  mouseAiming = false;
+  gamepadAiming = false;
+  gamepadFireHeld = false;
   isAiming = false;
   isReloading = false;
   reloadTimer = 0;
@@ -1884,10 +1891,14 @@ function togglePause() {
   }
   paused = !paused;
   if (paused) {
+    mouseAiming = false;
+    gamepadAiming = false;
+    gamepadFireHeld = false;
     isAiming = false;
     exitPointerLockSafe();
     ui.showPauseMenu(true, 'main', false);
   } else {
+    ui.clearGamepadFocus?.();
     ui.showPauseMenu(false);
     requestPointerLockSafe();
   }
@@ -2044,6 +2055,7 @@ renderer.domElement.addEventListener('mousedown', (e) => {
     requestPointerLockSafe();
   }
   if (e.button === 2) {
+    mouseAiming = true;
     isAiming = true;
   } else if (e.button === 0) {
     leftHeld = true;
@@ -2052,11 +2064,16 @@ renderer.domElement.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('mouseup', (e) => {
-  if (e.button === 2) isAiming = false;
+  if (e.button === 2) {
+    mouseAiming = false;
+    isAiming = mouseAiming || gamepadAiming;
+  }
   if (e.button === 0) leftHeld = false;
 });
 window.addEventListener('blur', () => {
   leftHeld = false;
+  mouseAiming = false;
+  isAiming = gamepadAiming;
 });
 
 let lastWheelSwitch = 0;
@@ -2741,6 +2758,24 @@ function renderHUD() {
 }
 
 // ---------------------------------------------------------------------------
+// Gamepad Manager (Xbox, DualShock 4, 8BitDo/GameSir & Generic USB/PS2)
+// ---------------------------------------------------------------------------
+const gamepad = createGamepadManager({
+  onConnect: (info) => {
+    ui.updateGamepadStatus?.(info);
+    ui.showGamepadToast?.(`Controle conectado: ${info.id}`, false);
+  },
+  onDisconnect: () => {
+    gamepadAiming = false;
+    gamepadFireHeld = false;
+    isAiming = mouseAiming;
+    ui.updateGamepadStatus?.({ connected: false, id: '', mapping: '' });
+    ui.showGamepadToast?.('Controle desconectado', true);
+  },
+});
+ui.updateGamepadStatus?.(gamepad.getInfo());
+
+// ---------------------------------------------------------------------------
 // Main Loop
 // ---------------------------------------------------------------------------
 let lastTime = performance.now();
@@ -2750,8 +2785,26 @@ function animate(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
+  const gp = gamepad.poll(dt);
+
   // Extras 3D Model Viewer stage (reuses single renderer)
   if (extrasOpen) {
+    if (gp.connected) {
+      if (Math.abs(gp.lookX) > 0.01) {
+        extrasTurntable.rotation.y += gp.lookX * dt * 2.4;
+      }
+      if (gp.dpadLeft) stepExtras(-1);
+      else if (gp.dpadRight) stepExtras(1);
+      else if (gp.dodge) {
+        ui.clearGamepadFocus?.();
+        ui.showExtras(false);
+        ui.showStartMenu(true);
+        closeExtras();
+        return;
+      } else if (gp.menuNav || gp.interact || gp.pause) {
+        ui.handleGamepadMenuNav?.(gp.menuNav, gp.interact || gp.pause, false);
+      }
+    }
     if (!extrasDragging) {
       extrasTurntable.rotation.y += dt * 0.48;
     }
@@ -2766,6 +2819,16 @@ function animate(now) {
 
   // When paused or full map is open, freeze world simulation, enemies, rain, and physics
   if (paused || ui.isMapOpen()) {
+    if (gp.connected) {
+      if (ui.isMapOpen() && (gp.map || gp.dodge)) {
+        ui.clearGamepadFocus?.();
+        ui.closeMap();
+      } else if (paused && gp.pause && !ui.isSaveLoadOpen?.()) {
+        togglePause();
+      } else if (gp.menuNav || gp.interact || gp.dodge || gp.pause) {
+        ui.handleGamepadMenuNav?.(gp.menuNav, gp.interact || gp.pause, gp.dodge);
+      }
+    }
     audio.stopTension?.();
     if (ui.isMapOpen()) {
       ui.syncMapFloorTabs?.(getFloorLevel(playerGroup.position.y));
@@ -2789,6 +2852,9 @@ function animate(now) {
 
   // On start menu, slow atmospheric orbit across the stormy deck & cryogenic tanks
   if (!started) {
+    if (gp.connected && (gp.menuNav || gp.interact || gp.pause || gp.dodge)) {
+      ui.handleGamepadMenuNav?.(gp.menuNav, gp.interact || gp.pause, gp.dodge);
+    }
     shipTime += dt;
     shipMap.update(dt, shipTime, false, graphicsSettings.quality, () => {});
     const orbit = shipTime * 0.14;
@@ -2800,6 +2866,10 @@ function animate(now) {
 
   // Skippable 3-shot cinematic intro over live storm (rain/waves live; timer/enemies/damage frozen)
   if (introActive) {
+    if (gp.connected && (gp.interact || gp.pause || gp.dodge)) {
+      finishIntro();
+      return;
+    }
     shipTime += dt;
     introElapsed += dt;
     shipMap.update(dt, shipTime, false, graphicsSettings.quality, () => audio.playThunder());
@@ -2848,6 +2918,82 @@ function animate(now) {
     stats.timeSec += dt;
   }
 
+  // Gamepad menu navigation on modals / game over / mission complete
+  if (gp.connected && (gameOver || missionComplete || ui.isModalOpen())) {
+    if (gp.menuNav || gp.interact || gp.pause || gp.dodge) {
+      ui.handleGamepadMenuNav?.(gp.menuNav, gp.interact || gp.pause, gp.dodge);
+    }
+  }
+
+  // Gamepad active gameplay actions & camera (no PointerLock required)
+  if (gp.connected && !gameOver && !missionComplete && !ui.isModalOpen()) {
+    if (gp.pause) {
+      togglePause();
+      renderer.render(scene, camera);
+      return;
+    }
+    if (gp.map) {
+      ui.closeModals();
+      mouseAiming = false;
+      gamepadAiming = false;
+      gamepadFireHeld = false;
+      isAiming = false;
+      exitPointerLockSafe();
+      ui.openMap(getObjectiveText());
+      const curFloor = getFloorLevel(playerGroup.position.y);
+      ui.setMapViewFloor?.(curFloor);
+      shipMap.drawFullMap(
+        ui.el.fullMap,
+        playerGroup.position,
+        yaw,
+        pickups,
+        currentSector,
+        extractionReady,
+        shipTime,
+        visitedSectors,
+        computeSectorStatus(),
+        lastObjectiveTarget,
+        ui.getMapViewFloor ? ui.getMapViewFloor() : curFloor
+      );
+      renderer.render(scene, camera);
+      return;
+    }
+    if (gp.interact) triggerInteract();
+    if (gp.dodge) triggerDodge();
+    if (gp.reload) startReload();
+    if (gp.nextWeapon) cycleWeapon(1);
+    if (gp.flashlight) {
+      flashlightOn = !flashlightOn;
+      flashlight.visible = flashlightOn;
+      audio.playFlashlightClick(flashlightOn);
+    }
+    if (gp.dpadUp) setWeapon('knife');
+    else if (gp.dpadRight) setWeapon('pistol');
+    else if (gp.dpadDown) setWeapon('shotgun');
+    else if (gp.dpadLeft) setWeapon('smg');
+
+    gamepadAiming = gp.aim;
+    isAiming = mouseAiming || gamepadAiming;
+    gamepadFireHeld = gp.fireHeld;
+    if (gp.fireJustPressed) {
+      audio.ensure();
+      fireWeapon();
+    }
+
+    if (gp.lookX !== 0 || gp.lookY !== 0) {
+      const gpBaseSens = isAiming ? 1.55 : 2.35;
+      const gpSens = gpBaseSens * controlSettings.sensitivity;
+      const invX = controlSettings.invertX ? -1 : 1;
+      const invY = controlSettings.invertY ? -1 : 1;
+      yaw -= gp.lookX * gpSens * invX * dt;
+      pitch = THREE.MathUtils.clamp(pitch - gp.lookY * gpSens * invY * dt, -0.55, 0.55);
+    }
+  } else {
+    gamepadAiming = false;
+    gamepadFireHeld = false;
+    isAiming = mouseAiming;
+  }
+
   // Keyboard fallback yaw turn
   if (!gameOver && !missionComplete && !ui.isModalOpen()) {
     if (keys.ArrowLeft) yaw += 1.9 * dt;
@@ -2865,12 +3011,23 @@ function animate(now) {
     if (keys[kb.backward]) inF -= 1;
     if (keys[kb.right]) inR += 1;
     if (keys[kb.left]) inR -= 1;
+    if (gp.connected) {
+      inF += gp.moveY;
+      inR += gp.moveX;
+    }
+    const moveMag = Math.hypot(inF, inR);
+    if (moveMag > 1) {
+      inF /= moveMag;
+      inR /= moveMag;
+    }
     lastMoveF = inF;
     lastMoveR = inR;
 
-    if (inF !== 0 || inR !== 0) {
+    if (moveMag > 0.01) {
       moving = true;
-      const sprintPressed = Boolean(keys[kb.sprint] || (kb.sprint === 'ShiftLeft' && keys.ShiftRight));
+      const sprintPressed = Boolean(
+        keys[kb.sprint] || (kb.sprint === 'ShiftLeft' && keys.ShiftRight) || (gp.connected && gp.sprint)
+      );
       const canSprint = !isAiming && !staminaExhausted && stamina > 0;
       sprinting = sprintPressed && canSprint;
       if (sprinting) {
@@ -3016,8 +3173,7 @@ function animate(now) {
   if (fireCooldown > 0) fireCooldown -= dt;
   if (knifeSwingTimer > 0) knifeSwingTimer -= dt;
   if (
-    leftHeld &&
-    isAiming &&
+    ((leftHeld && isAiming) || gamepadFireHeld) &&
     WEAPONS[weapon].auto &&
     fireCooldown <= 0 &&
     started &&
@@ -3480,6 +3636,7 @@ Object.defineProperty(window, '__COLD_CARGO__', {
       appVersion: APP_VERSION,
       appBuild: APP_BUILD,
       updateToastVisible: ui.isUpdateToastVisible?.() || false,
+      gamepad: gamepad.getInfo(),
       playerRig: {
         loaded: Boolean(playerFbxRoot),
         hasRig: Boolean(playerRig?.hasBones),

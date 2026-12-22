@@ -1,7 +1,7 @@
 // UI & Modal Manager: Start Menu, Pause, Remappable Controls, Audio/Graphics Settings,
 // Inventory, Safe Keypad, Fuse Panel, HUD, Game Over, Mission Complete & Local Records
 
-import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=12';
+import { ITEM_DEFS, SAFE_CODE, FUSE_SEQUENCE } from './puzzles.js?v=13';
 
 const GFX_STORAGE_KEY = 'cold_cargo_gfx_v1';
 const CONTROLS_STORAGE_KEY = 'cold_cargo_controls_v1';
@@ -401,6 +401,132 @@ export function createUI({
   const elUpdateToastText = document.getElementById('update-toast-text');
   const elBtnUpdateReload = document.getElementById('btn-update-reload');
   const elBtnUpdateDismiss = document.getElementById('btn-update-dismiss');
+  const elGamepadToast = document.getElementById('gamepad-toast');
+  const elGamepadStatus = document.getElementById('gamepad-status');
+  let gamepadToastTimer = null;
+  let lastGpFocusedBtn = null;
+
+  function showGamepadToast(message, disconnected = false) {
+    if (!elGamepadToast) return;
+    elGamepadToast.textContent = message;
+    elGamepadToast.classList.toggle('disconnected', Boolean(disconnected));
+    elGamepadToast.classList.remove('hidden');
+    if (gamepadToastTimer) clearTimeout(gamepadToastTimer);
+    gamepadToastTimer = setTimeout(() => {
+      elGamepadToast.classList.add('hidden');
+      gamepadToastTimer = null;
+    }, 3200);
+  }
+
+  function updateGamepadStatus(info) {
+    if (!elGamepadStatus) return;
+    if (info && info.connected) {
+      const modeLabel = info.mapping === 'standard' ? 'Standard' : 'Genérico USB';
+      elGamepadStatus.textContent = `Conectado: ${info.id} (${modeLabel})`;
+      elGamepadStatus.classList.add('connected');
+    } else {
+      elGamepadStatus.textContent = 'Nenhum controle conectado';
+      elGamepadStatus.classList.remove('connected');
+    }
+  }
+
+  function clearGamepadFocus() {
+    if (lastGpFocusedBtn) {
+      lastGpFocusedBtn.classList.remove('gp-focus');
+      lastGpFocusedBtn = null;
+    }
+  }
+
+  function getActiveMenuContainer() {
+    const elNewGameConfirm = document.getElementById('new-game-confirm');
+    const candidates = [
+      elNewGameConfirm,
+      elSaveLoadModal,
+      elCreditsOverlay,
+      elExtrasOverlay,
+      elNoteReaderModal,
+      elKeypadModal,
+      elFuseModal,
+      elInventoryModal,
+      elMapModal,
+      elPauseMenu,
+      elGameOver,
+      elMissionComplete,
+      elStartMenu,
+    ];
+    for (const el of candidates) {
+      if (el && !el.classList.contains('hidden')) return el;
+    }
+    return null;
+  }
+
+  function handleGamepadMenuNav(navDir, confirmPressed, backPressed) {
+    const active = getActiveMenuContainer();
+    if (!active) {
+      clearGamepadFocus();
+      return false;
+    }
+
+    if (backPressed) {
+      const backSelectors = [
+        '#btn-cancel-new-game',
+        '#btn-close-save-load',
+        '#btn-credits-back',
+        '#btn-extras-back',
+        '#btn-close-note-reader',
+        '#btn-close-keypad',
+        '#btn-close-fuse',
+        '#btn-close-inventory',
+        '#btn-close-map',
+        '[data-pause-back]',
+        '#btn-resume',
+      ];
+      for (const sel of backSelectors) {
+        const btn = active.querySelector(sel);
+        if (btn && !btn.disabled && btn.offsetParent !== null) {
+          clearGamepadFocus();
+          btn.click();
+          return true;
+        }
+      }
+      return false;
+    }
+
+    const buttons = Array.from(active.querySelectorAll('button:not(:disabled)')).filter(
+      (b) => b.offsetParent !== null
+    );
+    if (buttons.length === 0) return false;
+
+    let idx = lastGpFocusedBtn ? buttons.indexOf(lastGpFocusedBtn) : -1;
+    if (navDir) {
+      if (idx < 0) {
+        idx = 0;
+      } else if (navDir === 'down' || navDir === 'right') {
+        idx = (idx + 1) % buttons.length;
+      } else if (navDir === 'up' || navDir === 'left') {
+        idx = (idx - 1 + buttons.length) % buttons.length;
+      }
+      clearGamepadFocus();
+      lastGpFocusedBtn = buttons[idx];
+      lastGpFocusedBtn.classList.add('gp-focus');
+      try {
+        lastGpFocusedBtn.focus({ preventScroll: false });
+      } catch {
+        // Ignore focus errors in headless/hidden contexts
+      }
+      return true;
+    }
+
+    if (confirmPressed) {
+      const target = idx >= 0 ? buttons[idx] : buttons[0];
+      if (target) {
+        clearGamepadFocus();
+        target.click();
+        return true;
+      }
+    }
+    return false;
+  }
 
   function showUpdateToast(remoteVersion) {
     if (!elUpdateToast) return;
@@ -1531,6 +1657,10 @@ const elWeaponSlots = document.getElementById('weapon-slots');
     showUpdateToast,
     hideUpdateToast,
     isUpdateToastVisible,
+    showGamepadToast,
+    updateGamepadStatus,
+    handleGamepadMenuNav,
+    clearGamepadFocus,
     setDamageVignette,
     showHitmarker,
     showFeedback,

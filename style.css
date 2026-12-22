@@ -1565,3 +1565,67 @@ select {
   border-radius: 3px;
   cursor: pointer;
 }
+
+/* Controle / Gamepad UI */
+.gamepad-toast {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 66;
+  pointer-events: none;
+  padding: 7px 12px;
+  max-width: min(320px, calc(100vw - 24px));
+  background: rgba(7, 14, 24, 0.92);
+  border: 1px solid rgba(120, 152, 184, 0.35);
+  border-left: 3px solid #38bdf8;
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  font-family: Consolas, monospace;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  color: #e6eff8;
+}
+
+.gamepad-toast.disconnected {
+  border-left-color: #f0b429;
+}
+
+.gamepad-status {
+  margin: 6px 0 8px;
+  padding: 6px 9px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(120, 152, 184, 0.22);
+  font-family: Consolas, monospace;
+  font-size: 11px;
+  color: #9fb3c8;
+  text-align: left;
+}
+
+.gamepad-status.connected {
+  color: #7ee787;
+  border-color: rgba(56, 217, 100, 0.45);
+  background: rgba(56, 217, 100, 0.09);
+}
+
+.gamepad-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+  margin-bottom: 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.gamepad-legend b {
+  color: #dce9f7;
+  font-family: Consolas, monospace;
+  margin-right: 4px;
+}
+
+.gp-focus {
+  outline: 2px solid #f0b429 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 12px rgba(240, 180, 41, 0.35);
+}

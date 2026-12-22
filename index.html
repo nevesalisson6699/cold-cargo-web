@@ -6,9 +6,9 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>COLD CARGO — v16.3</title>
+  <title>COLD CARGO — v16.4</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1118'/%3E%3Cpath d='M16 5l2 7 7 1-5 5 1 8-5-4-5 4 1-8-5-5 7-1z' fill='%2338bdf8'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./style.css?v=12" />
+  <link rel="stylesheet" href="./style.css?v=13" />
   <script type="importmap">
     {
       "imports": {
@@ -172,7 +172,7 @@
 
     <div class="menu-corner-meta">
       <span id="start-record" class="start-record hidden" aria-live="polite"></span>
-      <span id="menu-version-badge" class="build-version">Versão v16.3</span>
+      <span id="menu-version-badge" class="build-version">Versão v16.4</span>
     </div>
   </div>
 
@@ -196,17 +196,17 @@
           <button id="btn-restart-pause" type="button" class="btn-secondary">REINICIAR</button>
           <button id="btn-to-menu" type="button" class="btn-danger">VOLTAR AO MENU</button>
         </div>
-        <div class="pause-version">Versão v16.3</div>
+        <div class="pause-version">Versão v16.4</div>
       </div>
 
       <div id="pause-controls" class="hidden">
         <h2>CONTROLES</h2>
         <div id="controls-notice" class="controls-notice" aria-live="polite"></div>
         <div id="rebind-list" class="rebind-list"></div>
-        <div class="controls-section-title">Mouse</div>
+        <div class="controls-section-title">Mouse / Câmera</div>
         <div class="settings-list">
           <label class="slider-row">
-            <span>Sensibilidade do Mouse <strong id="mouse-sens-val">1.0x</strong></span>
+            <span>Sensibilidade (Mouse / Controle) <strong id="mouse-sens-val">1.0x</strong></span>
             <input id="mouse-sensitivity" type="range" min="0.2" max="2.5" step="0.1" value="1.0" />
           </label>
           <label class="check-row">
@@ -215,8 +215,24 @@
           </label>
           <label class="check-row">
             <input id="mouse-invert-y" type="checkbox" />
-            <span>Inverter Eixo Y</span>
+            <span>Inverter Eixo Y (Mouse e Controle)</span>
           </label>
+        </div>
+        <div class="controls-section-title">Controle / Gamepad</div>
+        <div id="gamepad-status" class="gamepad-status">Nenhum controle conectado</div>
+        <div class="gamepad-legend">
+          <span><b>LS</b> Mover</span>
+          <span><b>RS</b> Câmera</span>
+          <span><b>LT / RT</b> Mirar / Atirar</span>
+          <span><b>A / ✕</b> Interagir</span>
+          <span><b>B / ○</b> Esquivar</span>
+          <span><b>X / □</b> Recarregar</span>
+          <span><b>Y / △</b> Trocar Arma</span>
+          <span><b>LB / L1</b> Lanterna</span>
+          <span><b>RB / L3</b> Correr</span>
+          <span><b>D-Pad</b> Armas 1–4 / Menu</span>
+          <span><b>Select</b> Mapa</span>
+          <span><b>Start</b> Pausar</span>
         </div>
         <div class="controls-actions">
           <button id="btn-reset-controls" type="button" class="btn-danger">RESTAURAR PADRÃO</button>
@@ -435,6 +451,8 @@
     </div>
   </div>
 
+  <div id="gamepad-toast" class="gamepad-toast hidden" role="status" aria-live="polite"></div>
+
   <div id="update-toast" class="update-toast hidden" role="status" aria-live="polite">
     <span id="update-toast-text">Nova versão disponível</span>
     <div class="update-toast-actions">
@@ -443,6 +461,6 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=12"></script>
+  <script type="module" src="./main.js?v=13"></script>
 </body>
 </html>
